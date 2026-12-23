@@ -1,4 +1,4 @@
-"""Compute center-only TOBIAS scores from the two corrected bigWigs (Figure 2i)."""
+"""Compute center-only TOBIAS scores from the two bias-corrected bigWigs."""
 
 import argparse
 from contextlib import ExitStack

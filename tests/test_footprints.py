@@ -70,7 +70,7 @@ class Footprints(unittest.TestCase):
         )
         np.testing.assert_array_equal(labels, [-1, 1, -1, 0, 1])
 
-    def test_published_examples(self):
+    def test_encode_examples(self):
         files = evaluation.study_panel()
         self.assertEqual(len(files), 774)
         self.assertEqual(evaluation.EXAMPLES["K562"]["peak_id"], "ENCFF798LLI")

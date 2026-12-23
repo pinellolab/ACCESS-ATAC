@@ -9,7 +9,7 @@ This guide covers the four numbered workflows on **Linux x86-64**. Run commands 
 | Test the installation offline | `access` | [Quick check](#1-quick-check) |
 | 01 · Bulk profiles and footprints | `access`, `macs2`, `access-rgt`, optionally `access-align` | [Bulk workflow](01_process_access/README.md) |
 | 02 · CNN prediction (01–06) | `access` plus PyTorch | 01 through step 06, then [TFBS workflow](02_tfbs_prediction/README.md) |
-| 02 · Figure 2i–l (07–12) | `access`, `access-tobias`, R with ggplot2 and cowplot | 01 steps 02, 05, 06 and 10, then [footprinting](02_tfbs_prediction/README.md#footprints) |
+| 02 · De novo footprinting (07–12) | `access`, `access-tobias`, R with ggplot2 and cowplot | 01 steps 02, 05, 06 and 10, then [footprinting](02_tfbs_prediction/README.md#footprints) |
 | 03 · ACCESSBPNet | `access`, `macs2`, `access-chrombpnet`, R for visualization | 01 through step 02, then [model workflow](03_accessbpnet/README.md) |
 | 04 · Mouse airway single cells | `access`, `access-r`, `macs2`, `access-rgt`, optionally `access-nf` | [Single-cell workflow](04_single_cell_access_atac/README.md) |
 
@@ -143,9 +143,9 @@ python -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
 
 For a CPU-only workstation use `python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu` instead and set `export ACCESS_ATAC_CUDA=-1` before running `bash 02_tfbs_prediction/04_train.sh`.
 
-### TOBIAS footprinting
+### De novo footprinting with TOBIAS
 
-This is the independent Figure 2i–l branch in [02_tfbs_prediction](02_tfbs_prediction/README.md#footprints). It needs the bulk BAMs, unextended DddSs counts, accessible peaks and ENCODE peak files. You can skip PyTorch, the CNN, ChromBPNet, RGT and single-cell software for this analysis.
+The [de novo footprinting workflow](02_tfbs_prediction/README.md#footprints) computes per-base scores from matched Tn5 insertions and DddSs edit counts within accessible regions. Steps 07–08 run without ChIP-seq data, motif matching, model training or a GPU. Steps 09–12 add optional evaluation against ENCODE ChIP-seq peaks and visualization.
 
 **Correction (07).** Use the [ACCESS-ATAC fork of TOBIAS](https://github.com/colabomics/TOBIAS/tree/5ae57dfdf4a168ff54a8876d4a53938c52cd5140) in its own environment. The fork retains version 0.17.5 and adds `ACCESSCorrect`. Checking the version number alone cannot distinguish it from the upstream release. [envs/tobias.yml](envs/tobias.yml) provides Python 3.11, Git, C/C++ compilers, libcurl, zlib, SAMtools 1.24 and BEDTools 2.31.1. [envs/tobias.txt](envs/tobias.txt) pins the fork by commit together with NumPy 2.4.6, pysam 0.24.1, pyBigWig 0.3.30 and MOODS-python 1.9.4.1. The fork builds Cython extensions. Keep its NumPy and pyBigWig versions separate from the shared analysis environment.
 
@@ -171,7 +171,7 @@ conda activate access-r
 Rscript -e 'install.packages(c("ggplot2", "cowplot"), repos="https://cloud.r-project.org")'
 ```
 
-**Panel l signal tracks.** Step 12 accepts `--download` to fetch the two missing pooled GRCh38 ChIP-seq signal p-value tracks (2.42 GB in total) from ENCODE's public bucket. To use an offline cache, put `ENCFF118RGH.bigWig` and `ENCFF040STV.bigWig` in `DATA/encode_chipseq/signal_p_value/GRCh38/` and omit `--download`. [The example manifest](02_tfbs_prediction/footprint_examples.tsv) pairs the peak and signal files from the same analysis and biological replicates. The script checks the file sizes and ENCODE MD5 values, verifies each selected summit against the peak BED, and renders separate vector panels. The 774 regional AUROCs use the ChIP peak BEDs. Only the locus plots need these additional ChIP signal files.
+**ChIP-seq tracks for locus visualization.** Step 12 accepts `--download` to fetch the two missing pooled GRCh38 ChIP-seq signal p-value tracks (2.42 GB in total) from ENCODE's public bucket. To use an offline cache, put `ENCFF118RGH.bigWig` and `ENCFF040STV.bigWig` in `DATA/encode_chipseq/signal_p_value/GRCh38/` and omit `--download`. [The example manifest](02_tfbs_prediction/footprint_examples.tsv) pairs the peak and signal files from the same analysis and biological replicates. The script checks the file sizes and ENCODE MD5 values, verifies each selected summit against the peak BED, and exports a separate vector PDF for each locus. The AUROC analysis uses only the peak BEDs as ChIP-seq input.
 
 ### ACCESSBPNet and variant scoring
 

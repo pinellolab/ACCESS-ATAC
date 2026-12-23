@@ -32,7 +32,7 @@ The four analysis directories share path configuration and use the inputs descri
 | Pipeline | What it does |
 |---|---|
 | [`01_process_access/`](01_process_access/README.md) | Concurrent ACCESS-ATAC in HepG2 and K562: QC, filtering, depth matching, signal tracks, peak calling and TF footprint quantification, compared against ENCODE ATAC-seq. **Start here.** |
-| [`02_tfbs_prediction/`](02_tfbs_prediction/README.md) | CNN prediction of TF binding (01–06) and [motif-independent TOBIAS footprinting for Figure 2i–l](02_tfbs_prediction/README.md#footprints) (07–12). |
+| [`02_tfbs_prediction/`](02_tfbs_prediction/README.md) | CNN prediction of TF binding (01–06) and [de novo footprinting with TOBIAS](02_tfbs_prediction/README.md#footprints) (07–12). |
 | [`03_accessbpnet/`](03_accessbpnet/README.md) | ChromBPNet applied to ACCESS-ATAC: bias model, ChromBPNet model, contribution scores, TF-MoDISco, marginal footprints and variant effect prediction. |
 | [`04_single_cell_access_atac/`](04_single_cell_access_atac/README.md) | Single-cell ACCESS-ATAC in mouse airway cells: barcode correction, fragment generation, clustering and annotation (ArchR / Seurat), and TF footprinting. |
 
@@ -50,11 +50,7 @@ python tests/smoke.py
 
 Activate the appropriate environment before running a script. For Slurm jobs submit from the pipeline directory after creating `logs/`. On a workstation, pass each task index as the first positional argument. Wait for the preceding step to finish before starting dependent steps. The smoke test uses generated data. Reproducing the study also requires the matching ACCESS-ATAC sequencing files and, for the variant analysis, liver caQTL tables.
 
-The four pipelines share path settings. Pipeline 02 uses the unextended tracks from 01. Its CNN branch uses the chromosome split in 03. Its independent footprinting branch uses the matched BAM, editing and peak files from 01 plus the 774 ENCODE TF ChIP-seq peak files. Pipeline 03 consumes the filtered BAMs from 01. Pipeline 04 can start from paired FASTQs or aligned BAMs. No external Nextflow workflow is needed for the prealigned route.
-
-### Figure 2i–l
-
-Follow the [TOBIAS installation](INSTALLATION.md#tobias-footprinting) and [run steps 07–12](02_tfbs_prediction/README.md#footprints) to reproduce the matched center-only scores, region-level AUROC comparison, example ROC curves and the two ChIP-seq locus plots. This analysis uses the [ACCESS-ATAC fork of TOBIAS](https://github.com/colabomics/TOBIAS/tree/5ae57dfdf4a168ff54a8876d4a53938c52cd5140) for bias correction. It runs without motif calls, TF-specific training or a GPU.
+The four pipelines share path settings. Pipeline 02 uses the unextended tracks from 01. Its CNN branch uses the chromosome split in 03. De novo footprinting uses the matched BAM, edit counts and accessible regions from 01. The optional evaluation uses 774 ENCODE TF ChIP-seq datasets. Pipeline 03 consumes the filtered BAMs from 01. Pipeline 04 can start from paired FASTQs or aligned BAMs. No external Nextflow workflow is needed for the prealigned route.
 
 ### Third-party code
 

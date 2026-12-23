@@ -1,4 +1,4 @@
-"""Figure 2k. Export one ROC panel per published example."""
+"""Plot ATAC and ACCESS ROC curves for each example TF."""
 
 import matplotlib
 

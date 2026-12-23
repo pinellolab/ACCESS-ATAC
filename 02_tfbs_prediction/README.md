@@ -1,9 +1,9 @@
 # 02_tfbs_prediction
 
-This directory contains two analyses that use the same ENCODE peak panel.
+This directory contains two complementary analyses of TF binding in accessible chromatin.
 
 - **Steps 01–06** train and evaluate sequence and accessibility classifiers.
-- **[Steps 07–12](#footprints)** implement the workflow in Figure 2i and reproduce panels j–l using matched ATAC and ACCESS footprint scores. They share the download step with the classifier and do not require model training.
+- **[Steps 07–12](#footprints)** perform de novo footprinting with TOBIAS. Steps 07–08 compute footprint scores. Steps 09–12 evaluate the scores against ChIP-seq data and visualize the results.
 
 ## CNN classification
 
@@ -112,13 +112,13 @@ tracks. Neither is conventional ATAC-seq.
 
 <a id="footprints"></a>
 
-## Figure 2i–l · Motif-independent footprinting
+## De novo footprinting with TOBIAS
 
-This branch uses the ATAC (Tn5 insertion) and ACCESS (DddSs editing) readouts of the **same ACCESS-ATAC libraries**. It shares the ENCODE manifest with the classifier. It runs independently of steps 02–06, the CNN training split and motif matching.
+Use the Tn5 insertion (ATAC) and DddSs editing (ACCESS) signals from the **same ACCESS-ATAC libraries** to calculate a footprint score at each nucleotide. Both signals use the same scoring algorithm after assay-specific bias correction. Scoring is independent of sequence motifs, ChIP-seq labels and the CNN classifier.
 
-### Inputs and run order
+### Calculate footprint scores
 
-Follow the [TOBIAS installation instructions](../INSTALLATION.md#tobias-footprinting). Run the following from the checkout root, with the same environment overrides for every step. Prepare the [bulk inputs](../01_process_access/README.md) through filtering (02), subsampling (05), unextended ACCESS counts (06 tasks 6 and 7) and filtered peak calling (10). The ENCODE ATAC control BAMs required by the bulk preparation scripts are not used in the footprint comparison.
+Follow the [TOBIAS installation instructions](../INSTALLATION.md#de-novo-footprinting-with-tobias). Run the following from the checkout root, with the same environment overrides for every step. Prepare the [bulk inputs](../01_process_access/README.md) through filtering (02), subsampling (05), unextended ACCESS counts (06 tasks 6 and 7) and filtered peak calling (10). The ENCODE ATAC control BAMs required by the bulk preparation scripts are not used in the footprint comparison.
 
 | Required input | Location |
 |---|---|
@@ -126,15 +126,8 @@ Follow the [TOBIAS installation instructions](../INSTALLATION.md#tobias-footprin
 | Unshifted, unextended per-nucleotide edit counts | `RESULTS/01_process_access/06_bam2bw_access_atac/<cell>_access_noext.bw` |
 | Common peak regions | `RESULTS/01_process_access/10_call_peaks/<cell>_accessatac_peaks.filtered.narrowPeak` |
 | Genome and blacklist | `DATA/GRCh38/GRCh38.primary_assembly.genome.fa`, adjacent `.fai` and `DATA/Blacklist/hg38-blacklist.v2.bed` |
-| ENCODE TF ChIP-seq peaks | [774-file manifest](encode_peaks.tsv), restored by step 01 or `download_peaks.py` |
-| Two ChIP-seq signal p-value bigWigs for panel l only | [Example manifest](footprint_examples.tsv), fetched by step 12 with `--download` |
 
 ```bash
-conda activate access
-python 02_tfbs_prediction/download_peaks.py
-python check_inputs.py --tools footprints --inputs footprints
-python tests/test_footprints.py -v
-
 conda activate access-tobias
 python check_inputs.py --tools tobias
 bash 02_tfbs_prediction/07_tobias_correct.sh 0  # K562
@@ -142,6 +135,19 @@ bash 02_tfbs_prediction/07_tobias_correct.sh 1  # HepG2
 
 conda activate access
 python 02_tfbs_prediction/08_score_center_only.py
+```
+
+For Slurm, submit `07_tobias_correct.sh` from this directory with the `access-tobias` environment active and `logs/` present. Step 08 also accepts `--cell K562` or `--cell HepG2` and `--threads N`. The resulting bigWigs and regional scores can be used directly.
+
+### Evaluate and visualize footprints (optional)
+
+The supplied benchmark uses both cell lines and the [774 ENCODE peak files](encode_peaks.tsv). Run the downloader once, or reuse the files from step 01. Step 12 additionally uses two pooled ChIP-seq signal p-value bigWigs listed in [footprint_examples.tsv](footprint_examples.tsv). Omit `--download` if both tracks are cached.
+
+```bash
+conda activate access
+python 02_tfbs_prediction/download_peaks.py
+python check_inputs.py --tools footprints --inputs footprints
+python tests/test_footprints.py -v
 python 02_tfbs_prediction/09_evaluate_footprint_auroc.py
 
 conda activate access-r
@@ -152,7 +158,7 @@ python 02_tfbs_prediction/11_plot_footprint_roc.py
 python 02_tfbs_prediction/12_plot_footprint_loci.py --download
 ```
 
-Stop on error. For Slurm, submit `07_tobias_correct.sh` from this directory with the `access-tobias` environment active and `logs/` present. Step 08 also accepts `--cell K562` or `--cell HepG2` and `--threads N`. Complete both cells before step 09. Steps 10 and 11 use only the tables from 09. Step 12 uses the corrected tracks, the center-only bigWigs, the two corresponding peak files and the two signal tracks.
+Steps 10 and 11 use the tables from step 09. Step 12 reads the corrected signals and footprint scores from steps 07 and 08, the corresponding peak files and the two ChIP-seq signal tracks.
 
 ### Scoring and ChIP-seq labels
 
@@ -164,14 +170,14 @@ Merge overlapping or touching peaks for each cell line. Use 100 bp of context on
 
 **09 · Evaluate accessible regions.** [The benchmark](09_evaluate_footprint_auroc.py) runs separately for each ENCODE file on all available chromosomes. A region is positive if it contains a valid narrowPeak summit (column 2 plus column 10) and negative if it overlaps no ChIP peak. Regions overlapping a peak without containing a summit are excluded. An invalid summit offset still leaves the peak interval in the overlap mask. Both assays use the same regions and labels. Each AUROC measures regional discrimination for one ChIP-seq dataset. The 774 files need not represent distinct TFs.
 
-**10–12 · Reproduce the manuscript panels.** The two TFs and loci were chosen after inspecting the original results to illustrate favorable examples. They are fixed in [footprint_examples.tsv](footprint_examples.tsv) and do not determine the AUROC comparison in panel j. The selected datasets showed large AUROC and low-FPR gains. At the selected loci, the local ACCESS maximum was close to the annotated summit and the ATAC maximum was farther away. These examples do not establish genome-wide single-base localization accuracy.
+**10–12 · Compare AUROCs and inspect individual loci.** Step 10 plots one paired AUROC per dataset. Step 11 plots ROC curves for two example TFs, and step 12 displays the corresponding signal tracks. The examples were selected after evaluation to illustrate cases where ACCESS scored higher and its local maximum was closer to the ChIP-seq summit. The AUROC comparison includes all datasets.
 
 | Cell / TF | ENCODE peak file | Pooled ChIP signal | GRCh38 window (1-based, inclusive) |
 |---|---|---|---|
 | K562 / CXXC5 | [ENCFF798LLI](https://www.encodeproject.org/files/ENCFF798LLI/) | [ENCFF118RGH](https://www.encodeproject.org/files/ENCFF118RGH/) | chr16:31,253,667–31,253,967 |
 | HepG2 / MAX | [ENCFF254ZDA](https://www.encodeproject.org/files/ENCFF254ZDA/) | [ENCFF040STV](https://www.encodeproject.org/files/ENCFF040STV/) | chr10:132,223,135–132,223,435 |
 
-For panel l, the 301 bp window is centered on the **IDR summit**. The ChIP track shows the stored −log10(P) values without a second transformation. Yellow shading marks ±5 bp. Within each locus the two assays share corrected-signal limits and footprint-score limits. The exported BEDs use zero-based, half-open coordinates. The example manifest stores `summit0` in zero-based coordinates.
+Each locus plot spans 301 bp centered on the **IDR summit**. The ChIP track shows the stored −log10(P) values without a second transformation. Yellow shading marks ±5 bp. Within each locus the two assays share corrected-signal limits and footprint-score limits. The exported BEDs use zero-based, half-open coordinates. The example manifest stores `summit0` in zero-based coordinates.
 
 ### Outputs and reference checks
 
@@ -182,11 +188,11 @@ Each output directory is relative to `RESULTS/02_tfbs_prediction/`.
 | [07](07_tobias_correct.sh) | `07_tobias_correct/<cell>/` | `<cell>_{ATAC,ACCESS}_corrected.bw` and TOBIAS diagnostics |
 | [08](08_score_center_only.py) | `08_score_center_only/<cell>/` | Two center-only bigWigs and `region_scores.tsv.gz` |
 | [09](09_evaluate_footprint_auroc.py) | `09_evaluate_footprint_auroc/` | `paired_auroc.csv`, `auroc_summary.csv` and two example ROC tables |
-| [10](10_plot_footprint_summary.R) | `10_plot_footprint_summary/` | Panel j AUROC scatter plot, `tobias_auroc_plot.pdf`. Panel i is a separate manuscript schematic. |
-| [11](11_plot_footprint_roc.py) | `11_plot_footprint_roc/` | Panel k, one ROC PDF per cell line |
-| [12](12_plot_footprint_loci.py) | `12_plot_footprint_loci/` | Panel l, one locus PDF per cell line, `selected_loci.csv` and per-base CSV and BED files under `data/` |
+| [10](10_plot_footprint_summary.R) | `10_plot_footprint_summary/` | Paired AUROC scatter plot (`tobias_auroc_plot.pdf`) |
+| [11](11_plot_footprint_roc.py) | `11_plot_footprint_roc/` | One ROC PDF per cell line |
+| [12](12_plot_footprint_loci.py) | `12_plot_footprint_loci/` | One `tobias_footprint_<cell>_<TF>_<signal_id>.pdf` per locus, `selected_loci.csv` and per-base CSV and BED files under `data/` |
 
-With the archived corrected signals and peak sets, the study results are:
+Reference values for the bundled ENCODE benchmark and the original corrected signals and peak sets follow.
 
 | Cell | Merged regions | ChIP files with higher ACCESS AUROC | Median ATAC AUROC | Median ACCESS AUROC |
 |---|---:|---:|---:|---:|

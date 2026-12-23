@@ -1,8 +1,7 @@
-# Figure 2i (workflow) and 2j (one paired AUROC per ENCODE peak file).
+# Compare de novo footprint scores using one paired AUROC per ENCODE peak file.
 suppressPackageStartupMessages({
     library(ggplot2)
     library(cowplot)
-    library(grid)
 })
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 if (length(script)) setwd(dirname(dirname(normalizePath(script[1]))))
@@ -19,17 +18,7 @@ stopifnot(nrow(d) == 774L, !anyDuplicated(d$file_id),
           all(abs(d$delta_auroc - (d$access_auroc - d$atac_auroc)) < 1e-10))
 d$cell <- factor(d$cell, levels = c("HepG2", "K562"))
 
-# The manuscript schematic was assembled in Illustrator. Redraw the same workflow.
-box_label <- function(x, y, width, label) {
-    grid.rect(x, y, width, .112, gp = gpar(fill = "white", col = "black", lwd = .9))
-    grid.text(label, x, y, gp = gpar(fontsize = 9, fontfamily = "Helvetica"))
-}
-connector <- function(x1, y1, x2, y2) {
-    grid.lines(c(x1, x2), c(y1, y2), gp = gpar(lwd = .85, fill = "black"),
-               arrow = arrow(type = "closed", length = unit(1.6, "mm")))
-}
-
-# Keep the published scale on the original data and expand it if necessary.
+# Use identical axes and expand them to include all datasets.
 limits <- range(c(.55, .90, d$atac_auroc, d$access_auroc))
 p <- ggplot(d, aes(x = atac_auroc, y = access_auroc)) +
     geom_point(aes(color = cell), shape = 1, size = 2, alpha = .6) +

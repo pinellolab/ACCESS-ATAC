@@ -1,4 +1,4 @@
-"""Figure 2l. Extract the two selected 301 bp windows and render separate panels."""
+"""Plot matched ATAC, ACCESS and ChIP-seq tracks around each selected summit."""
 
 import argparse
 import hashlib
@@ -121,8 +121,7 @@ def read_locus(cell, panel, download):
     return dict(row=row, signals=signals, spec=spec, data=data)
 
 
-# Embed the manuscript Helvetica collection where available. Else use the
-# standard PDF Helvetica fonts without requiring a platform-specific path.
+# Embed Helvetica when available and fall back to the standard PDF fonts.
 regular, bold = "Helvetica", "Helvetica-Bold"
 try:
     font_path = Path(font_manager.findfont("Helvetica", fallback_to_default=False))
@@ -153,7 +152,7 @@ rows = [
     ("access_score", "fp_ticks", purple, ("ACCESS", "footprint score")),
     ("chip_signal", "chip_ticks", blue, ("ChIP-seq", "−log₁₀(P)")),
 ]
-# Dimensions in points, sized for the space beside panels i–k.
+# Track dimensions and margins in points.
 HEIGHT, WIDTH, LEFT, LABELS = 198, 137, 15, 46
 TOP, ROW_H, ROW_GAP = 175, 26.4, 5.35
 
@@ -269,7 +268,7 @@ def render(locus, target):
     right = LEFT + WIDTH
     c = canvas.Canvas(str(target), pagesize=(right + LABELS, HEIGHT), pageCompression=1, invariant=1)
     r = locus["row"]
-    c.setTitle(f"Figure 2l | {r.cell} {r.tf}")
+    c.setTitle(f"De novo footprinting | {r.cell} ({r.tf})")
     c.setAuthor("ACCESS-ATAC")
     c.setSubject("GRCh38 | 301 bp | Center-only TOBIAS scores and pooled ENCODE ChIP-seq signal p-value")
     draw_column(c, LEFT, locus)
@@ -312,7 +311,7 @@ def main():
     for loc in examples:
         r = loc["row"]
         stem = f"{r.cell}_{r.tf}_{r.signal_id}"
-        pdf = DEST / f"fig2l_{stem}.pdf"
+        pdf = DEST / f"tobias_footprint_{stem}.pdf"
         render(loc, pdf)
         loc["data"].to_csv(data_dir / f"{stem}_301bp.csv", index=False)
         values = loc["signals"]

@@ -1,4 +1,4 @@
-"""Shared files for the Figure 2i–l analysis. BED coordinates are zero-based, half-open."""
+"""Shared paths for de novo footprinting and ChIP-seq evaluation. BED coordinates are zero-based, half-open."""
 
 import csv
 from pathlib import Path
@@ -45,13 +45,13 @@ def chip_bed(record):
 
 
 def study_panel():
-    """Do not silently substitute a pilot panel for the manuscript benchmark."""
+    """Validate the complete ENCODE benchmark and its example datasets."""
     records = read_panel()
     sizes = {cell: sum(r["cell"] == cell for r in records) for cell in CELLS}
     if sizes != {"K562": 237, "HepG2": 537} or len({r["file_id"] for r in records}) != 774:
-        raise ValueError(f"Figure 2 requires 774 distinct files (237 K562, 537 HepG2). Found {sizes}.")
+        raise ValueError(f"The ENCODE benchmark requires 774 distinct files (237 K562, 537 HepG2). Found {sizes}.")
     ids = {(r["cell"], r["file_id"]) for r in records}
     for cell in CELLS:
         if (cell, EXAMPLES[cell]["peak_id"]) not in ids:
-            raise ValueError(f"Missing the Figure 2 example for {cell} in the ENCODE manifest.")
+            raise ValueError(f"Missing the example peak file for {cell} in the ENCODE manifest.")
     return records

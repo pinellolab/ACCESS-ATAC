@@ -1,0 +1,8 @@
+name: access-align
+channels: [conda-forge, bioconda, nodefaults]
+dependencies:
+  - python=3.10
+  - samtools=1.21
+  - bwameth=0.2.7
+  - bwa=0.7.19
+  - coreutils

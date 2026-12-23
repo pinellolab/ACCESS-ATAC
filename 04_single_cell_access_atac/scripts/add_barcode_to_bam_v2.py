@@ -56,6 +56,7 @@ def main():
     )
     
     iter = infile.fetch(until_eof=True)
+    matched = 0
     for read in iter:
         read_name = read.query_name
         # Get original barcode from fastq
@@ -69,10 +70,13 @@ def main():
             # Set the barcode tag
             read.set_tag(args.bc_tag, barcode, replace=False)
             outfile.write(read)
+            matched += 1
 
     infile.close()
     outfile.close()
-    logging.info("Done!")
+    if not matched:
+        raise ValueError("No read IDs matched barcode FASTQ and BAM. Check samples.csv.")
+    logging.info("Wrote %d alignments with matching barcodes", matched)
 
 
 if __name__ == "__main__":

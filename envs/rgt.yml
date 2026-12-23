@@ -1,0 +1,21 @@
+name: access-rgt
+channels: [conda-forge, bioconda, nodefaults]
+dependencies:
+  - python=3.10
+  - pip=24.3
+  - setuptools=75
+  - wheel
+  - cython<3
+  - numpy=1.26
+  - scipy=1.11
+  - pysam=0.22
+  - pybigwig=0.3.22
+  - biopython=1.83
+  - moods=1.9.4.1
+  - fisher
+  - matplotlib-base=3.8
+  - pandas=2.2
+  - ucsc-bedtobigbed
+  - ucsc-bigbedtobed
+  - samtools
+  - wget

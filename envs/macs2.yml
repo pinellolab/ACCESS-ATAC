@@ -1,0 +1,10 @@
+name: macs2
+channels: [conda-forge, bioconda, nodefaults]
+dependencies:
+  - python=3.10
+  - numpy=1.26
+  - macs2=2.2.9.1
+  - bedtools=2.31.1
+  - coreutils
+  - gawk
+  - sed

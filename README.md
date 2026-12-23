@@ -27,67 +27,34 @@ depicted.
 
 ## Contents
 
-Four analysis pipelines, each self-contained and each with its own README documenting how
-to run it and which paths need adapting.
+The four analysis directories share path configuration and use the inputs described below. Each directory includes its own run order.
 
 | Pipeline | What it does |
 |---|---|
 | [`01_process_access/`](01_process_access/README.md) | Concurrent ACCESS-ATAC in HepG2 and K562: QC, filtering, depth matching, signal tracks, peak calling and TF footprint quantification, compared against ENCODE ATAC-seq. **Start here.** |
-| [`02_tfbs_prediction/`](02_tfbs_prediction/README.md) | Benchmark of TF binding site prediction from ACCESS-ATAC signal versus sequence alone. Builds the training data, trains a CNN classifier and evaluates it. |
+| [`02_tfbs_prediction/`](02_tfbs_prediction/README.md) | CNN prediction of TF binding (01–06) and [motif-independent TOBIAS footprinting for Figure 2i–l](02_tfbs_prediction/README.md#footprints) (07–12). |
 | [`03_accessbpnet/`](03_accessbpnet/README.md) | ChromBPNet applied to ACCESS-ATAC: bias model, ChromBPNet model, contribution scores, TF-MoDISco, marginal footprints and variant effect prediction. |
 | [`04_single_cell_access_atac/`](04_single_cell_access_atac/README.md) | Single-cell ACCESS-ATAC in mouse airway cells: barcode correction, fragment generation, clustering and annotation (ArchR / Seurat), and TF footprinting. |
 
-## Reproducing the analysis
+## Installation and reproducibility
 
-Within each pipeline, scripts run in the numeric order of their filenames; notebooks are
-run interactively at the point where their number falls. The shell scripts are SLURM job
-scripts, submitted with `sbatch`.
-
-Each pipeline bundles the Python it needs — under `scripts/`, `model/` or `plotting/` —
-so no pipeline reaches into another's code. Those bundled scripts are `argparse`
-command-line tools that **import their siblings by bare module name**
-(`from utils import ...`). That resolves against the directory the script itself lives in,
-so they are invoked by path from the pipeline directory:
+Start with **[INSTALLATION.md](INSTALLATION.md)** for Linux software versions, separate environments, public input accessions and checksums, the mouse sample sheet, an offline smoke test and environment overrides. Store data in `data/`, results in `results/` and external repositories in `external/` or set `ACCESS_ATAC_ROOT`. Each pipeline README describes its dependencies and execution order.
 
 ```bash
-cd 04_single_cell_access_atac
-python scripts/fragment_to_bw_atac.py \
-    --input_fragments fragments.tsv.gz \
-    --chrom_size_file genome.chrom.sizes \
-    --out_dir out --out_name sample_atac
+# From the checkout root, in the access environment
+python access_paths.py
+python check_inputs.py --tools access --inputs chip
+python tests/test_portability.py -v
+python tests/smoke.py
 ```
 
-Shared conventions: paired `--out_dir` / `--out_name` arguments produce
-`{out_dir}/{out_name}.{ext}`; coordinates are 0-based half-open (BED convention); output
-directories are **not** created automatically.
+Activate the appropriate environment before running a script. For Slurm jobs submit from the pipeline directory after creating `logs/`. On a workstation, pass each task index as the first positional argument. Wait for the preceding step to finish before starting dependent steps. The smoke test uses generated data. Reproducing the study also requires the matching ACCESS-ATAC sequencing files and, for the variant analysis, liver caQTL tables.
 
-The pipelines are chained — `02` and `03` consume signal tracks produced by `01` — and all
-of them read reference data and raw input from paths that are hard-coded for the cluster
-they were run on. Each pipeline's README lists those paths in a "paths that must be
-adapted" table.
+The four pipelines share path settings. Pipeline 02 uses the unextended tracks from 01. Its CNN branch uses the chromosome split in 03. Its independent footprinting branch uses the matched BAM, editing and peak files from 01 plus the 774 ENCODE TF ChIP-seq peak files. Pipeline 03 consumes the filtered BAMs from 01. Pipeline 04 can start from paired FASTQs or aligned BAMs. No external Nextflow workflow is needed for the prealigned route.
 
-### Dependencies
+### Figure 2i–l
 
-Python: `numpy`, `scipy`, `pandas`, `polars`, `pyranges`, `pysam`, `pyBigWig`, `pyfaidx`,
-`pybedtools`, `numba`, `torch`, `scikit-learn`, `matplotlib`, `seaborn`, `biopython`,
-`tqdm`, plus `h5py`, `hdf5plugin` and `logomaker` for the ChromBPNet evaluation notebooks.
-
-R (single-cell analysis in `04_single_cell_access_atac/`, 13 of its notebooks use an R
-kernel): `ArchR`, `Seurat`, `Signac`, `rtracklayer`, `BSgenome.Mmusculus.UCSC.mm39`,
-`ggplot2`, `dplyr`, `tidyr`, `tibble`, `cowplot`, `pheatmap`, `ComplexUpset`, `openxlsx`,
-`future`.
-
-External tools: `samtools`, `bedtools`, `deeptools`, `MACS2`, UCSC `wigToBigWig` and
-`bedGraphToBigWig`, [RGT](https://reg-gen.readthedocs.io/) for motif matching, and
-[Nextflow](https://www.nextflow.io/) for the alignment step of pipeline 04.
-
-Pipelines 01 and 03 build their signal tracks with `deamtools bam2bw`.
-[**deamTools**](https://github.com/lzj1769/deamTools) is a separate tool for deaminase-based
-assays, developed alongside this work and still under active development
-([docs](https://lzj1769.github.io/deamTools/)).
-
-Training the TFBS classifier (`02_tfbs_prediction/04_train.sh`) and the ChromBPNet models
-in `03_accessbpnet/` require a CUDA device.
+Follow the [TOBIAS installation](INSTALLATION.md#tobias-footprinting) and [run steps 07–12](02_tfbs_prediction/README.md#footprints) to reproduce the matched center-only scores, region-level AUROC comparison, example ROC curves and the two ChIP-seq locus plots. This analysis uses the [ACCESS-ATAC fork of TOBIAS](https://github.com/colabomics/TOBIAS/tree/5ae57dfdf4a168ff54a8876d4a53938c52cd5140) for bias correction. It runs without motif calls, TF-specific training or a GPU.
 
 ### Third-party code
 

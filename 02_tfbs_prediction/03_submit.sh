@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #SBATCH --job-name=03_prepare_data
 #SBATCH --output=logs/03_prepare_data_%A_%a.out
 #SBATCH --error=logs/03_prepare_data_%A_%a.err
@@ -7,28 +7,19 @@
 #SBATCH --time=4:00:00
 #SBATCH --array=0-773%50          # 774 tasks, 50 concurrent
 
+# Slurm copies the script to its spool. Submit from the pipeline directory.
+here=$(dirname -- "${BASH_SOURCE[0]}")
+[[ -f "$here/../config/runtime.sh" ]] || here="${SLURM_SUBMIT_DIR:-$PWD}"
+cd -- "$here" || exit 1
 set -euo pipefail
+source ../config/runtime.sh
+array_task 773 "${1:-}"
 
-conda activate access
-
-META=../../results/27_compare_tfbs_prediction/01_download_peaks/tfbs_peaks_metadata.csv
-
-# --- build (cell_type, tf) task list from the metadata csv ---
-# csv has a 'sample' (cell_type) column and a 'tf' column; skip header
-TASK_LIST=$(awk -F',' 'NR>1 {print $1"\t"$2}' "${META}" | sort -u)
-# NOTE: adjust column indices ($1, $2) to match your csv layout.
-# If 'sample' and 'tf' are not columns 1 and 2, change accordingly.
-
-N_TASKS=$(printf "%s\n" "${TASK_LIST}" | grep -c . || true)
-if [ "${SLURM_ARRAY_TASK_ID}" -ge "${N_TASKS}" ]; then
-    echo "index ${SLURM_ARRAY_TASK_ID} >= N_TASKS ${N_TASKS}, nothing to do"
-    exit 0
-fi
-
-line=$(printf "%s\n" "${TASK_LIST}" | sed -n "$((SLURM_ARRAY_TASK_ID + 1))p")
-cell_type=$(echo "${line}" | cut -f1)
-tf=$(echo "${line}" | cut -f2)
-
-echo "[$(date)] task ${SLURM_ARRAY_TASK_ID}: ${cell_type} ${tf}"
-python 03_prepare_data.py --cell_type "${cell_type}" --tf "${tf}"
-echo "[$(date)] done"
+# Use the same manifest and ordering for both arrays.
+META="${CHIP_DIR}/tfbs_peaks_metadata.csv"
+[[ -s "$META" ]] || { echo "Missing $META. Run step 01." >&2; exit 1; }
+line=$(sed -n "$((TASK_ID + 2))p" "$META")
+if [[ -z "$line" ]]; then echo "No row for index $TASK_ID"; exit 0; fi
+IFS=, read -r cell_type tf <<< "$line"
+tf=${tf%$'\r'}
+python3 03_prepare_data.py --cell_type "$cell_type" --tf "$tf"

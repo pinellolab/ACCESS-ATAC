@@ -319,6 +319,7 @@ def main():
         has_header=False,
         separator="\t",
         use_pyarrow=False,
+        schema_overrides={"column_6": pl.String},
     )
 
     print(df_fragments.head())

@@ -200,7 +200,6 @@ def main(args):
 	else:
 		fpx = ""
 		
-	#prefix = "/home/anusri/full_run_tes/bias_model/"
 	prefix = args.input_dir
 	pd.set_option('colheader_justify', 'center')   # FOR TABLE <th>
 

@@ -6,48 +6,40 @@ and variant scoring.
 ChromBPNet was written for ATAC-seq and DNase-seq, which it counts as cut sites. The
 ACCESS readout is base-level editing, which does not fit that. [`chrombpnet/`](chrombpnet/)
 is therefore a modified copy. It adds an `ACCESS` assay type and accepts a bigWig directly.
-The changes are described in [`chrombpnet/README.md`](chrombpnet/README.md).
+The original fork changes are described in [`chrombpnet/README.md`](chrombpnet/README.md).
 
 Both readouts are modelled the same way. Only two things differ: `-d` and which bigWig is
 passed. See [Using ChromBPNet](#using-chrombpnet).
 
 ## Running
 
-Run the scripts in filename order. Notebooks are run interactively.
+See [INSTALLATION.md](../INSTALLATION.md) for the bundled ACCESS fork, TensorFlow environment, JASPAR resources and external variant scorer. Complete 01 step 02 first. These commands run from the repository root.
 
 ```bash
-mkdir -p logs
-sbatch 01_call_peaks.sh
-sbatch 02_bam2bw.sh
-...
+conda activate macs2
+python check_inputs.py --inputs model
+bash 03_accessbpnet/01_call_peaks.sh
+conda activate access
+for i in {0..3}; do bash 03_accessbpnet/02_bam2bw.sh "$i" || break; done
+conda activate access-chrombpnet
+python check_inputs.py --tools chrombpnet --inputs motifs
+for i in 0 1; do bash 03_accessbpnet/03_prep_nonpeaks.sh "$i" || break; done
+for step in 04_chrombpnet_bias 05_run_chrombpnet 06_chrombpnet_contribs; do
+  for i in {0..3}; do bash "03_accessbpnet/$step.sh" "$i" || break 2; done
+done
+# Notebook 07 uses the access Python kernel.
+for i in {0..7}; do bash 03_accessbpnet/08_run_tfmodisco.sh "$i" || break; done
+for i in {0..3}; do bash 03_accessbpnet/09_chrombpnet_pred.sh "$i" || break; done
+# Run notebooks 10–13. Only 11 uses the R kernel.
+for i in {0..7}; do bash 03_accessbpnet/14_marginal_footprint.sh "$i" || break; done
+# Run notebook 20 to summarize the marginal footprints.
+# Optional variant branch after notebook 15
+python check_inputs.py --inputs variants
+for i in 0 1; do bash 03_accessbpnet/16_variant_score_prediction.sh "$i" || break; done
+# Run notebooks 17 then 19. Step 18 is an independent comparison.
 ```
 
-Each script writes to `../../results/03_accessbpnet/<NN_name>/`. The exception is
-`03_chrombpnet_bias/`, shared by steps 03 and 04. `logs/` must exist before you submit.
-
-Conda environments: `chrombpnet` for the model steps, `macs2` for peak calling, `access`
-for the rest. The scripts run `conda activate` but do not initialise conda, so your shell
-must do that first.
-
-Install the bundled ChromBPNet with `pip install -e chrombpnet/`.
-
-The notebooks are committed without outputs. Step 11 needs an R kernel; the rest are
-Python.
-
-## Paths to adapt
-
-Paths assume this directory sits at `<project_root>/scripts/03_accessbpnet/`.
-
-- `../../results/01_process_access/02_filter/` — filtered ACCESS-ATAC BAMs, from pipeline 01
-- `../../data/GRCh38/` — genome FASTA and chrom sizes
-- `../../data/Blacklist/hg38-blacklist.v2.bed` — ENCODE hg38 blacklist v2
-- `../../data/Motifs/JASPAR2026_CORE_vertebrates_*` — JASPAR motifs, PFM and MEME formats
-- `../../data/Liver_caQTL/` — caQTL and background variants for the variant steps
-- `../../data/encode_chipseq/K562/Bigwig/` — ENCODE ChIP-seq bigWig, for track plots
-- `~/rgtdata/hg38/gencode.v21.annotation.gtf` — gene annotation, used by step 11
-- `../../github/variant-scorer/` — a separate repository, called by step 16
-
-`fold_0.json` in this directory holds the train/valid/test chromosome split.
+Stop on failure. Steps 03, 05 and 09 do not delete existing model directories. Select a fresh `ACCESS_ATAC_RESULTS` tree or move the previous stage aside before deliberately rerunning. The shared output root is `RESULTS/03_accessbpnet`. Step 03 generates the negatives used in 04, 05 and 14. The workflow runs both cell lines for training and uses HepG2 for the liver variants. The optional step 18 reads `ACCESS_ATAC_EXTERNAL_SCORES`.
 
 ## Scripts
 
@@ -55,7 +47,7 @@ Paths assume this directory sits at `<project_root>/scripts/03_accessbpnet/`.
 
 **`01_call_peaks.sh`** — MACS2 on the ACCESS-ATAC BAM
 (`--nomodel --nolambda --shift -100 --extsize 200 --keep-dup all -q 0.01`). Keeps chr1–22,
-X and Y, then removes blacklist regions. Currently loops over HepG2 only.
+X and Y, then removes blacklist regions. Runs for HepG2 and K562.
 
 **`02_bam2bw.sh`** — builds the two bigWigs with [`deamtools`](https://github.com/lzj1769/deamTools) `bam2bw`. Array job over
 2 samples × 2 events. `--event tn5` gives `{sample}_atac.bw`; the default gives
@@ -71,7 +63,7 @@ regions. These do not depend on the assay, so both models reuse them.
 different sequence bias.
 
 **`05_run_chrombpnet.sh`** — `chrombpnet pipeline`, once per assay. Takes the bias model
-from step 04. The output directory must not already exist.
+from step 04. The output directory must be new.
 
 **`06_chrombpnet_contribs.sh`** — `chrombpnet contribs_bw`. Contribution scores over the
 peaks, from the bias-corrected model.

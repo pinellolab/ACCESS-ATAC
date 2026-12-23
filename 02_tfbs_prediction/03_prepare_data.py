@@ -4,7 +4,7 @@ Prepare TFBS-prediction training data (one-hot sequence + accessibility signals)
 for one cell type and one TF. Splits into train/valid/test by chromosome.
 
 Usage:
-    python prepare_data.py --cell_type K562 --tf CTCF
+    python 03_prepare_data.py --cell_type K562 --tf ENCFF798LLI
 """
 import os
 import json
@@ -16,12 +16,17 @@ import pysam
 import pyBigWig
 
 
-# ---- fixed config ----
-IN_DIR    = "../../results/02_tfbs_prediction/02_create_labels"
-OUT_DIR   = "../../results/02_tfbs_prediction/03_prepare_data"
-FASTA     = "../../data/GRCh38/GRCh38.primary_assembly.genome.fa"
-FOLD_JSON = "../03_accessbpnet/fold_0.json"
-BW_DIR    = "../../results/01_process_access"
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from access_paths import DATA, REPO, RESULTS
+
+FASTA = str(DATA / "GRCh38/GRCh38.primary_assembly.genome.fa")
+IN_DIR = str(RESULTS / "02_tfbs_prediction/02_create_labels")
+OUT_DIR = str(RESULTS / "02_tfbs_prediction/03_prepare_data")
+FOLD_JSON = REPO / "03_accessbpnet/fold_0.json"
+BW_DIR = str(RESULTS / "01_process_access")
 WIDTH     = 256
 
 
@@ -72,8 +77,7 @@ def main():
 
     labels_file = f"{IN_DIR}/{cell_type}/{tf}.labels.tsv"
     if not os.path.exists(labels_file):
-        print(f"[{cell_type} {tf}] labels file not found, skipping")
-        return
+        raise FileNotFoundError(labels_file)
 
     # all three splits already done?
     if all(os.path.exists(f"{OUT_DIR}/{cell_type}/{d}/{tf}.npz")

@@ -315,6 +315,7 @@ def main():
         has_header=False,
         separator="\t",
         use_pyarrow=False,
+        schema_overrides={"column_6": pl.String},
     )
 
     df_fragments = df_fragments.select(pl.col(["column_1", "column_2", "column_3", 
@@ -340,7 +341,7 @@ def main():
         pl.col("edit_positions")
         .str.strip_chars()
         .str.to_lowercase()
-        .ne("none")
+        .is_in(["", "none", "."]).not_()
     )
 
 

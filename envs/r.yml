@@ -1,0 +1,42 @@
+name: access-r
+channels: [conda-forge, bioconda, nodefaults]
+dependencies:
+  - python=3.12
+  - r-base=4.4.3
+  - r-irkernel=1.3.2
+  - r-biocmanager
+  - r-remotes
+  - r-devtools
+  - r-jsonlite
+  - r-rcpp
+  - r-rcpparmadillo
+  - r-rcppeigen
+  - r-xml
+  - r-curl
+  - r-openssl
+  - r-ragg
+  - r-cairo
+  - r-hdf5r
+  - cxx-compiler
+  - c-compiler
+  - fortran-compiler
+  - pkg-config
+  - make
+  - cmake
+  - git
+  - zlib
+  - libxml2
+  - libcurl
+  - openssl
+  - gmp
+  - hdf5
+  - gsl
+  - fftw
+  - cairo
+  - pango
+  - harfbuzz
+  - fribidi
+  - freetype
+  - libpng
+  - libtiff
+  - jupyter_client

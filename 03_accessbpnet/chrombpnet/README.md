@@ -1,3 +1,5 @@
+> **For this ACCESS-ATAC repository**, use the [pinned environment and local install](../../INSTALLATION.md#accessbpnet-and-variant-scoring). The upstream PyPI and Docker examples below do not include the ACCESS extensions. The local wrappers accept user-supplied data paths and check subprocess return codes. No model architecture or scoring formula was changed for portability.
+
 # ⚠ This is a modified copy of ChromBPNet (ACCESS fork)
 
 This is **not** stock ChromBPNet. It is the `access` branch of

@@ -5,37 +5,42 @@ Compares **ACCESS-ATAC** against conventional ATAC-seq in HepG2 and K562.
 ACCESS-ATAC gives two readouts from one library:
 
 - **ATAC** — Tn5 cut sites. Extracted with [`deamtools`](https://github.com/lzj1769/deamTools) `bam2bw --event tn5`. Files tagged `*_atac_*`.
-- **ACCESS** — DddSs deaminase edits (`C→T`, `G→A`). Extracted with no `--event` flag. Files tagged `*_access_*`.
+- **ACCESS** — DddSs deaminase edits (`C→T`, `G→A`). Extracted with `--event edit`. Files tagged `*_access_*`.
 
 The comparison data is ENCODE ATAC-seq. Both assays go through the same filtering and
 depth matching, so differences come from the signal, not the processing.
 
 ## Running
 
-Run the scripts in filename order. Notebooks are run interactively.
+See [installation and inputs](../INSTALLATION.md). Execute these commands from the repository root. The two optional `00` scripts prepare missing inputs. The original analysis starts from aligned BAMs. Step 01 is an optional duplicate diagnostic. The Tn5 control and ACCESS data use the same reference coordinates. Steps 03 and 04 are parallel QC branches. Step 08 needs the separate TSS annotation.
 
 ```bash
-mkdir -p logs
-sbatch 02_filter_bam.sh
-sbatch 06_bam2bw_access_atac.sh    # scripts with #SBATCH --array are array jobs
+conda activate access
+python check_inputs.py --inputs bulk
+bash 01_process_access/02_filter_bam.sh
+bash 01_process_access/03_bam2insertion.sh
+bash 01_process_access/04_bam_summary.sh
+bash 01_process_access/05_subsample.sh
+for i in {0..9}; do bash 01_process_access/06_bam2bw_access_atac.sh "$i" || break; done
+for i in {0..5}; do bash 01_process_access/07_bam2bw_atac.sh "$i" || break; done
+python check_inputs.py --inputs tss && bash 01_process_access/08_plot_heatmap_vs_atac.sh
+bash 01_process_access/09_bigiwg_summary.sh
+conda activate macs2
+bash 01_process_access/10_call_peaks.sh
+conda activate access
+bash 01_process_access/11_bed2bw.sh
+bash 01_process_access/12_bigiwg_summary.sh
+conda activate access-rgt
+python check_inputs.py --inputs rgt-human
+bash 01_process_access/13_motif_matching.sh
+# Run 14_get_mpbs.ipynb with the access Python kernel.
+conda activate access
+for i in {0..3}; do bash 01_process_access/15_plot_footprint.sh "$i" || break; done
+# Run 16_estimate_footprint.ipynb with the access Python kernel.
+for i in {0..1}; do bash 01_process_access/17_plot_footprint_heatmap.sh "$i" || break; done
 ```
 
-Each script writes to `../../results/01_process_access/<NN_name>/`. `logs/` must exist
-before you submit.
-
-Conda environments: `access` for most scripts, `macs2` for `10_call_peaks.sh`. The scripts
-run `conda activate` but do not initialise conda, so your shell must do that first.
-
-## Paths to adapt
-
-Paths assume this directory sits at `<project_root>/scripts/01_process_access/`.
-
-- `../../data/Concurrent_ACCESS_ATAC/` — input ACCESS-ATAC BAMs
-- `../../data/encode_atac/` — ENCODE ATAC-seq BAMs
-- `../../data/GRCh38/` — genome FASTA and chrom sizes
-- `../../data/Blacklist/hg38-blacklist.v2.bed` — ENCODE hg38 blacklist v2
-- `../../data/bap/bap/anno/` — TSS annotation for the heatmap
-- `~/rgtdata/motifs/jaspar_vertebrates/` — JASPAR PWMs, used by step 16
+Stop if a task fails. The top-level output directory is `RESULTS/01_process_access`. The primary outputs are the matched signal tracks, the two peak sets and the footprint tables. Default subsampling targets 200 million primary reads. A sample below target retains all eligible reads. Set `ACCESS_ATAC_TARGET_READS` for pilot data. Use a fresh results directory if changing depth. The historical samtools seed concatenation is retained to reproduce the study BAMs.
 
 ## Scripts
 
@@ -43,7 +48,7 @@ Paths assume this directory sits at `<project_root>/scripts/01_process_access/`.
 
 **`01_check_duplicate.sh`** — `samtools markdup` on the HepG2 BAM. Checks how many
 duplicates remain after upstream deduplication. A diagnostic only; nothing reads its
-output. Most of the script is commented out.
+output. The step is optional.
 
 ### Filtering and depth matching
 
@@ -62,19 +67,17 @@ one insertion per read, paired-end ATAC gives two per fragment.
 check on the filtered BAMs.
 
 **`05_subsample.sh`** — matches depth by read count instead. Subsamples both assays to
-2×10⁸ reads, seed 42. This runs in parallel with step 03, not after it. Steps 06 onwards
+2×10⁸ reads, historical sampling string prefixed with 42. This runs in parallel with step 03, not after it. Steps 06 onwards
 use this one.
 
 ### Signal tracks
 
 **`06_bam2bw_access_atac.sh`** and **`07_bam2bw_atac.sh`** — the same script on different
 inputs. `06` takes the ACCESS-ATAC BAMs, `07` the ENCODE ATAC BAMs. Both call
-`deamtools bam2bw --mode count`. Each is an array job driven by a task table. The active
-table is `samples=(HepG2 K562)`, `events=(tn5 tn5)`, `extends=(100 100)`. The original
-8-combination table is kept above it as comments.
+`deamtools bam2bw --mode count`. Step 06 has ten tasks, generating three Tn5 tracks (100 bp, unextended, 50 bp) and two edit tracks (unextended, 50 bp) per cell line. Step 07 has six tasks for the three Tn5 tracks in the conventional controls. Both scripts preserve the original first two task indices.
 
 **`08_plot_heatmap_vs_atac.sh`** — TSS heatmap. `computeMatrix reference-point` over
-±2 kb at bin size 1, then `plotHeatmap` with ACCESS and ATAC side by side.
+±2 kb at bin size 1, then `plotHeatmap` comparing the two Tn5 tracks side by side.
 
 **`09_bigiwg_summary.sh`** — genome-wide correlation. `multiBigwigSummary` at 1 kb for
 each of `noext`, `ext50` and `ext100`, then Spearman and Pearson scatterplots. Writes to
@@ -84,8 +87,7 @@ each of `noext`, `ext50` and `ext100`, then Spearman and Pearson scatterplots. W
 
 **`10_call_peaks.sh`** — MACS2 in BED mode (`--nomodel --shift -100 --extsize 200
 -q 0.0001`), then removes blacklist regions. BED input treats single-end and paired-end
-the same way. The BAM → BED step is commented out, so the BED files must already exist.
-The inner loop currently runs `atacseq` only.
+the same way. The script generates insertion BEDs from the step 05 BAMs, then calls and filters peaks for both assays.
 
 **`11_bed2bw.sh`** — insertion BEDs → CPM bigWigs.
 
@@ -117,12 +119,3 @@ then `plotHeatmap`. Rows are sorted by ACCESS signal so both panels share a row 
 **`plotting/plot_all_footprint.py`** — averages bigWig signal over a BED region set,
 recentred on region midpoints ± `--extend`. Writes a CSV with `position`, `signal` and
 `data`. Its plotting block is commented out.
-
-## Known gaps
-
-- Steps 15 and 17 read `*_noext.bw`, and step 09 reads three extension variants. The
-  current task tables in `06` and `07` only produce `*_atac_ext100.bw`. Restore the
-  commented-out tables first.
-- `06` and `07` declare `--array=0-2` but their arrays hold two elements. The third task
-  fails.
-- The notebooks are committed without outputs.

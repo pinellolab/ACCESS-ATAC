@@ -1,69 +1,41 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #SBATCH --job-name=07_bam2bw_atac
 #SBATCH --output=logs/07_bam2bw_atac_%A_%a.out
 #SBATCH --error=logs/07_bam2bw_atac_%A_%a.err
-#SBATCH --array=0-2
+#SBATCH --array=0-5
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --time=12:00:00
 
+# Slurm copies the script to its spool. Submit from the pipeline directory.
+here=$(dirname -- "${BASH_SOURCE[0]}")
+[[ -f "$here/../config/runtime.sh" ]] || here="${SLURM_SUBMIT_DIR:-$PWD}"
+cd -- "$here" || exit 1
 set -euo pipefail
+source ../config/runtime.sh
+array_task 5 "${1:-}"
 
-conda activate access
+IN_DIR=${RESULTS}/01_process_access/05_subsample
+OUT_DIR=${RESULTS}/01_process_access/07_bam2bw_atac
 
-IN_DIR=../../results/01_process_access/05_subsample
-OUT_DIR=../../results/01_process_access/07_bam2bw_atac
+FASTA=${DATA}/GRCh38/GRCh38.primary_assembly.genome.fa
 
-FASTA=../../data/GRCh38/GRCh38.primary_assembly.genome.fa
-
-# --- task table: 8 combinations = 2 samples x 2 events x 2 extend settings ---
-# index:      0        1        2        3        4        5        6        7
-# samples=( HepG2    HepG2   K562     K562   )
-# events=(   tn5      tn5     tn5      tn5    )
-# extends=(   0        50     0        50     )
-
-samples=( HepG2   K562   )
-events=(   tn5    tn5    )
-extends=(  100    100     )
-
-i=${SLURM_ARRAY_TASK_ID}
-sample=${samples[$i]}
-event=${events[$i]}
-extend=${extends[$i]}
-
-bam=${IN_DIR}/${sample}.atacseq.bam
-
-# event flag: access is the default (no --event), tn5 needs --event tn5
-if [ "${event}" = "tn5" ]; then
-    event_flag="--event tn5"
-    out_tag="atac"
-else
-    event_flag=""
-    out_tag="access"
-fi
-
-# extend flag: 0 means no extension, otherwise pass --extend_size
-if [ "${extend}" = "0" ]; then
-    extend_flag=""
-    out_name="${sample}_${out_tag}_noext"
-else
-    extend_flag="--extend_size ${extend}"
-    out_name="${sample}_${out_tag}_ext${extend}"
-fi
-
-echo "[$(date)] task ${i}: sample=${sample} event=${event} extend=${extend} -> ${out_name}"
-
+mkdir -p "$OUT_DIR"
+# Preserve the two original Tn5/ext100 tasks, then generate all downstream inputs.
+samples=(HepG2 K562)
+events=(tn5 tn5 tn5)
+extends=(100 0 50)
+sample=${samples[TASK_ID % 2]}
+event=${events[TASK_ID / 2]}
+extend=${extends[TASK_ID / 2]}
+tag=atac
+if [[ $event == edit ]]; then tag=access; fi
+suffix="ext$extend"
+if [[ $extend == 0 ]]; then suffix=noext; fi
+out_name="${sample}_${tag}_${suffix}"
+bam="${IN_DIR}/${sample}.atacseq.bam"
+echo "Writing $out_name"
 deamtools bam2bw \
-    --bam ${bam} \
-    --fasta ${FASTA} \
-    --out_dir ${OUT_DIR} \
-    --out_name ${out_name} \
-    ${event_flag} \
-    ${extend_flag} \
-    --mode count \
-    --min_coverage 1 \
-    --min_mapq 0 \
-    --min_baseq 0 \
-    --threads 8
-
-echo "[$(date)] done task ${i}"
+    --bam "$bam" --fasta "$FASTA" --out_dir "$OUT_DIR" --out_name "$out_name" \
+    --event "$event" --extend_size "$extend" --mode count \
+    --min_coverage 1 --min_mapq 0 --min_baseq 0 --threads "$threads"

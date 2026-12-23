@@ -1,10 +1,13 @@
 from setuptools import setup,find_packages
 
 
-#generate install_requires from requirements.txt file
-install_requires=open('requirements.txt','r').read().strip().split('\n')
-print(f"install_requires:{install_requires}")
+from pathlib import Path
 
+requirements = Path(__file__).with_name("requirements.txt")
+install_requires = [
+    line.strip() for line in requirements.read_text().splitlines()
+    if line.strip() and not line.lstrip().startswith("#")
+]
 
 config = {
     'name': 'chrombpnet',

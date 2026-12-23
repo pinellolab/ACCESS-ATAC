@@ -1,0 +1,6 @@
+# Step 07 only. The stock TOBIAS package lacks ACCESSCorrect.
+tobias @ git+https://github.com/colabomics/TOBIAS.git@5ae57dfdf4a168ff54a8876d4a53938c52cd5140
+numpy==2.4.6
+pysam==0.24.1
+pyBigWig==0.3.30
+MOODS-python==1.9.4.1

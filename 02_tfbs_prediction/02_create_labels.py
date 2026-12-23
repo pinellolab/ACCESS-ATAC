@@ -4,7 +4,7 @@ Create a TFBS labels file (positives from ChIP-seq summits + GC/chrom-matched
 negatives) for one cell type and one TF.
 
 Usage:
-    python create_labels.py --cell_type K562 --tf CTCF
+    python 02_create_labels.py --cell_type K562 --tf ENCFF798LLI
 """
 import os
 import gzip
@@ -16,11 +16,16 @@ import pyfaidx
 import pybedtools
 
 
-# ---- fixed config (paths & params) ----
-IN_DIR      = "../../results/27_compare_tfbs_prediction/01_download_peaks"
-OUT_DIR     = "../../results/02_tfbs_prediction/02_create_labels"
-FASTA       = "../../data/GRCh38/GRCh38.primary_assembly.genome.fa"
-BLACKLIST   = "../../data/Blacklist/hg38-blacklist.v2.bed"
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from access_paths import CHIP_DIR, DATA, RESULTS
+
+FASTA = str(DATA / "GRCh38/GRCh38.primary_assembly.genome.fa")
+IN_DIR = str(CHIP_DIR)
+OUT_DIR = str(RESULTS / "02_tfbs_prediction/02_create_labels")
+BLACKLIST = str(DATA / "Blacklist/hg38-blacklist.v2.bed")
 FIXED_WIDTH = 256
 GC_BINS     = 20
 POOL_FACTOR = 50
@@ -141,7 +146,7 @@ def main():
     os.makedirs(os.path.join(OUT_DIR, cell_type), exist_ok=True)
 
     out_file = os.path.join(OUT_DIR, cell_type, f"{tf}.labels.tsv")
-    if os.path.exists(out_file):
+    if os.path.isfile(out_file) and os.path.getsize(out_file):
         print(f"[{cell_type} {tf}] already exists, skipping")
         return
 
@@ -150,8 +155,7 @@ def main():
     if not os.path.exists(in_file):
         in_file = f"{IN_DIR}/{cell_type}/{tf}.bed.gz"
     if not os.path.exists(in_file):
-        print(f"[{cell_type} {tf}] peak file not found, skipping")
-        return
+        raise FileNotFoundError(in_file)
 
     genome = pyfaidx.Fasta(FASTA)
     chrom_sizes = {name: len(genome[name]) for name in genome.keys()}

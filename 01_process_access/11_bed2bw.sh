@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #SBATCH --job-name=11_bed2bw
 #SBATCH --output=logs/11_bed2bw.out
 #SBATCH --error=logs/11_bed2bw.err
@@ -6,17 +6,19 @@
 #SBATCH --mem=64G
 #SBATCH --time=6:00:00
 
+# Slurm copies the script to its spool. Submit from the pipeline directory.
+here=$(dirname -- "${BASH_SOURCE[0]}")
+[[ -f "$here/../config/runtime.sh" ]] || here="${SLURM_SUBMIT_DIR:-$PWD}"
+cd -- "$here" || exit 1
 set -euo pipefail
+source ../config/runtime.sh
 
-# conda activate access
-# module load bedtools/2.31.1
-
-THREADS=16
+THREADS=$threads
 SORT_MEM=32G
-IN_DIR=../../results/01_process_access/10_call_peaks   # sorted insertion BEDs
-OUT_DIR=../../results/01_process_access/11_bed2bw
-CHROM_SIZES=../../data/GRCh38/core.chrom.sizes
-mkdir -p ${OUT_DIR}
+IN_DIR=${RESULTS}/01_process_access/10_call_peaks   # sorted insertion BEDs
+OUT_DIR=${RESULTS}/01_process_access/11_bed2bw
+CHROM_SIZES=${DATA}/GRCh38/core.chrom.sizes
+mkdir -p "${OUT_DIR}"
 
 for sample in HepG2 K562; do
     for assay in accessatac atacseq; do
@@ -30,8 +32,8 @@ for sample in HepG2 K562; do
         echo "[$(date)] ${sample} ${assay}: ${n} insertions, scale=${scale}"
 
         # BED already coordinate-sorted; genomecov -> re-sort bedGraph for bigWig
-        bedtools genomecov -i "${bed}" -g "${CHROM_SIZES}" -bg -scale ${scale} \
-          | LC_ALL=C sort -k1,1 -k2,2n --parallel=${THREADS} -S ${SORT_MEM} \
+        bedtools genomecov -i "${bed}" -g "${CHROM_SIZES}" -bg -scale "${scale}" \
+          | LC_ALL=C sort -k1,1 -k2,2n --parallel="${THREADS}" -S "${SORT_MEM}" \
           > "${bg}"
 
         bedGraphToBigWig "${bg}" "${CHROM_SIZES}" "${bw}"

@@ -1,0 +1,18 @@
+# Combine with the original constraints shipped in the ACCESS fork.
+-r ../03_accessbpnet/chrombpnet/requirements.txt
+pandas==1.5.3
+scipy==1.10.1
+scikit-learn==1.2.2
+matplotlib==3.7.5
+h5py==3.10.0
+hdf5plugin==4.4.0
+tables==3.8.0
+numba==0.57.1
+scikit-image==0.21.0
+pyBigWig==0.3.24
+pybedtools==0.12.0
+pysam==0.22.1
+pyranges==0.0.129
+click==8.1.8
+termcolor==2.4.0
+logomaker==0.8

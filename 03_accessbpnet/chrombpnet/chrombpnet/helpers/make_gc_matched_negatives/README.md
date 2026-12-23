@@ -16,7 +16,7 @@ The above script runs two python scripts `get_gc_content.py` (also called with t
 - inputlen: The input length to consider for foreground gc-fraction calculation.
 - output_dir: Directory to store the output files. Make sure the directory already exists. The code generates three output files described below in output format section.
 - genome: Reference geneome fasta.
-- genomewide_gc: Must be TSV file containing chr, start, end and gc_content. These are genome wide regions binned into `inputlen` regions and with a given stride. This pickle file can be generated using the scripts at `get_genomewide_gc_buckets/make_gc_matched_negatives.sh`. If you are using hg38 human reference genome and are (1) using a  `inputlen` of 2114 you can use the pre-generated pickle file saved on the cluster `/oak/stanford/groups/akundaje/anusri/refs/genomewide_gc_hg38_stride_50_inputlen_1057.bed` OR (2) if you are using a `inputlen` of 1000 you can use the pre-generated pickle file saved on the cluster `/oak/stanford/groups/akundaje/anusri/refs/genomewide_gc_hg38_stride_50_inputlen_1057.bed`
+- Generate genome-wide GC bins from your own FASTA with the bundled `chrombpnet prep nonpeaks` command. See the main pipeline step 03.
 - fold: A json file containing a dictionary with test,valid and train keys and values with corresponding chromosomes.
 - chrom_sizes: TSV file with chromosome name in first column and size in the second column.
 

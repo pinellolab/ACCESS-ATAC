@@ -29,3 +29,11 @@ tmp/
 
 # Illustrator source for the schematic (the exported PNG is committed)
 schematic/access-atac.ai
+
+# Default local workspace and Nextflow scratch files
+/data/
+/results/
+/external/
+.nextflow*
+work/
+config/local.sh

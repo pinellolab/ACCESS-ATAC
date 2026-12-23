@@ -37,7 +37,7 @@ def parse_args():
     parser.add_argument("--assay", type=str, default=None)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--cuda", type=int, default=0)
+    parser.add_argument("--cuda", type=int, default=0, help="CUDA index, or -1 for CPU")
     parser.add_argument("--batch_size", type=int, default=48)
     parser.add_argument("--model_dir", type=str, default=None)
     parser.add_argument("--log_dir", type=str, default=None)
@@ -185,7 +185,7 @@ def main():
     # Setup model
     model = ACCESSNet(peak_len=256)
 
-    device = torch.device(f"cuda:{args.cuda}")
+    device = torch.device("cpu" if args.cuda == -1 else f"cuda:{args.cuda}")
     model.to(device)
 
     # Setup loss and optimizer
@@ -225,8 +225,8 @@ def main():
             best_score = valid_loss
             state = {
                 "state_dict": model.state_dict(),
-                "train_loss": train_loss,
-                "valid_loss": valid_loss,
+                "train_loss": float(train_loss),
+                "valid_loss": float(valid_loss),
                 "epoch": epoch,
             }
             torch.save(state, f"{args.model_dir}/{args.out_name}.pth")
@@ -267,7 +267,7 @@ def main():
     logging.info(f"Training finished")
 
     logging.info("Evaluating on test set")
-    state = torch.load(f"{args.model_dir}/{args.out_name}.pth")
+    state = torch.load(f"{args.model_dir}/{args.out_name}.pth", map_location=device, weights_only=True)
     model.load_state_dict(state["state_dict"])
 
     test_preds = predict(

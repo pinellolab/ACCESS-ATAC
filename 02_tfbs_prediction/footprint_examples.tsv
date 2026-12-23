@@ -1,0 +1,3 @@
+cell	tf	experiment	analysis	peak_id	signal_id	biological_replicates	chrom	summit0	size	md5	download
+K562	CXXC5	ENCSR996SKD	ENCAN941CNL	ENCFF798LLI	ENCFF118RGH	3,4	chr16	31253816	1680875065	738cff9194380adb15138c60f35c935e	https://encode-public.s3.us-west-2.amazonaws.com/2022/06/11/0dd6b462-92ac-4796-81f2-2b2833523761/ENCFF118RGH.bigWig
+HepG2	MAX	ENCSR168DYA	ENCAN579HIJ	ENCFF254ZDA	ENCFF040STV	1,2	chr10	132223284	743300252	95c370705497b72f1ca213c9ce0e313f	https://encode-public.s3.us-west-2.amazonaws.com/2020/07/09/923d0c14-d99a-497d-9270-ffd29915c96f/ENCFF040STV.bigWig

@@ -1,3 +1,4 @@
+import subprocess
 import chrombpnet.parsers as parsers
 import os
 from chrombpnet.data import DefaultDataFile, get_default_data_path
@@ -90,10 +91,28 @@ def main():
 		chrombpnet_src_dir = os.path.dirname(chrombpnet.__file__)
 		meme_file=get_default_data_path(DefaultDataFile.motifs_meme)
 	
-		modisco_command = "modisco motifs -i {} -n {} -o {} -w {}".format(args.h5py, args.max_seqlets, args.output_prefix+"_modisco.h5", args.window)
-		os.system(modisco_command)
-		modisco_command = "modisco report -i {} -o {} -m {}".format(args.output_prefix+"_modisco.h5",args.output_prefix+"_reports",meme_file)
-		os.system(modisco_command)
+		subprocess.run([
+		    'modisco',
+		    'motifs',
+		    '-i',
+		    args.h5py,
+		    '-n',
+		    str(args.max_seqlets),
+		    '-o',
+		    args.output_prefix + '_modisco.h5',
+		    '-w',
+		    str(args.window),
+		], check=True)
+		subprocess.run([
+		    'modisco',
+		    'report',
+		    '-i',
+		    args.output_prefix + '_modisco.h5',
+		    '-o',
+		    args.output_prefix + '_reports',
+		    '-m',
+		    meme_file,
+		], check=True)
 		
 		import chrombpnet.evaluation.modisco.convert_html_to_pdf as convert_html_to_pdf
 		convert_html_to_pdf.main(args.output_prefix+"_reports/motifs.html",args.output_prefix+"_reports/motifs.pdf")
@@ -116,35 +135,29 @@ def main():
 			args_copy.output_prefix = args.output_prefix+"_auxiliary/foreground.gc"
 			get_gc_content.main(args_copy)
 	
-			# prepare candidate negatives
-	
-			exclude_bed = pd.read_csv(args.peaks, sep="\t", header=None)
-			os.system("bedtools slop -i {peaks} -g {chrom_sizes} -b {flank_size} > {output}".format(peaks=args.peaks,
-												chrom_sizes=args.chrom_sizes,
-												flank_size=args.inputlen//2,
-												output=args.output_prefix+"_auxiliary/peaks_slop.bed"))
-			exclude_bed = pd.read_csv(args.output_prefix+"_auxiliary/peaks_slop.bed", sep="\t", header=None, usecols=[0,1,2])
-	
+			# Pass paths as arguments so directory names never become shell syntax.
+			aux = args.output_prefix + "_auxiliary"
+			def bedtools(name, *command):
+				filename = os.path.join(aux, name + ".bed")
+				with open(filename, "w") as output:
+					subprocess.run(["bedtools", *command], stdout=output, check=True)
+				return filename
+
+			def slop(filename, label):
+				result = bedtools(label, "slop", "-i", filename, "-g", args.chrom_sizes,
+				                  "-b", str(args.inputlen // 2))
+				return pd.read_csv(result, sep="\t", header=None, usecols=[0, 1, 2])
+
+			exclude_bed = slop(args.peaks, "peaks_slop")
 			if args.blacklist_regions:
-				os.system("bedtools slop -i {blacklist} -g {chrom_sizes} -b {flank_size} > {output}".format(blacklist=args.blacklist_regions,
-												chrom_sizes=args.chrom_sizes,
-												flank_size=args.inputlen//2,
-												output=args.output_prefix+"_auxiliary/blacklist_slop.bed"))
-										
-				exclude_bed = pd.concat([exclude_bed,pd.read_csv(args.output_prefix+"_auxiliary/blacklist_slop.bed",sep="\t",header=None, usecols=[0,1,2])])
+				exclude_bed = pd.concat([exclude_bed, slop(args.blacklist_regions, "blacklist_slop")])
+			combined = os.path.join(aux, "exclude_unmerged.bed")
+			exclude_bed.to_csv(combined, sep="\t", header=False, index=False)
+			sorted_bed = bedtools("exclude_sorted", "sort", "-i", combined)
+			excluded = bedtools("exclude", "merge", "-i", sorted_bed)
+			bedtools("candidates", "intersect", "-v", "-a", os.path.join(aux, "genomewide_gc.bed"),
+			         "-b", excluded)
 
-			exclude_bed.to_csv(args.output_prefix+"_auxiliary/exclude_unmerged.bed", sep="\t", header=False, index=False)
-			os.system("bedtools sort -i {inputb} | bedtools merge -i stdin > {output}".format(inputb=args.output_prefix+"_auxiliary/exclude_unmerged.bed",
-																					output=args.output_prefix+"_auxiliary/exclude.bed"))			
-	
-	
-
-			bedtools_command = "bedtools intersect -v -a {genomewide_gc} -b {exclude_bed}  > {candidate_bed}".format(
-															genomewide_gc=args.output_prefix+"_auxiliary/genomewide_gc.bed",
-															exclude_bed=args.output_prefix+"_auxiliary/exclude.bed",
-															candidate_bed=args.output_prefix+"_auxiliary/candidates.bed")
-			os.system(bedtools_command)
-													
 			# get final negatives
 			import chrombpnet.helpers.make_gc_matched_negatives.get_gc_matched_negatives as get_gc_matched_negatives
 			args_copy = copy.deepcopy(args)

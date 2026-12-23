@@ -1,0 +1,22 @@
+name: access-chrombpnet
+channels: [conda-forge, bioconda, nodefaults]
+dependencies:
+  - python=3.10
+  - pip=24.3
+  - setuptools=75
+  - wheel
+  - cython<3
+  - cxx-compiler
+  - make
+  - pkg-config
+  - samtools=1.21
+  - bedtools=2.31.1
+  - ucsc-bedgraphtobigwig=482
+  - ucsc-wigtobigwig=482
+  - meme=5.5.7
+  - cairo
+  - pango
+  - gdk-pixbuf
+  - libffi
+  - coreutils
+  - wget

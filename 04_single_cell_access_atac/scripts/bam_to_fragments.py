@@ -96,10 +96,10 @@ def get_access_signal(r1, r2, fasta) -> tuple[list[int], list[int]]:
     for read in [r1, r2]:
         # refer_seq = read.get_reference_sequence().upper()
         query_seq = read.query_sequence
-        pairs = read.get_aligned_pairs(with_seq=True)
+        pairs = read.get_aligned_pairs()  # Reference bases come from the FASTA, so MD is optional.
 
         # print(query_seq)
-        for query_pos, ref_pos, ref_base in pairs:
+        for query_pos, ref_pos in pairs:
             if ref_pos is None or query_pos is None:
                 continue
 

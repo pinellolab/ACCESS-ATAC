@@ -1,0 +1,348 @@
+# Installing and reproducing ACCESS-ATAC
+
+This guide covers the four numbered workflows on **Linux x86-64**. Run commands in Bash ≥4 from the checkout root unless a block changes directories. Use a fresh results directory for each configuration. The scripts do not require the authors' server, environment modules, or a Slurm account.
+
+**What is available.** The repository includes the model code, fold definition, 774 ENCODE peak accessions with checksums, the six ENCODE control BAM accessions, and the relative mouse sample sheet. The study-specific sequencing data and liver caQTL files are separate inputs. [Input requirements](#4-obtain-the-inputs) lists the files and alternatives. The bulk entry point starts from deduplicated single-end FASTQs or BAMs. The mouse entry point accepts paired FASTQs or aligned BAMs with matching barcode FASTQs.
+
+| Goal | Environments | Run order |
+|---|---|---|
+| Test the installation offline | `access` | [Quick check](#1-quick-check) |
+| 01 · Bulk profiles and footprints | `access`, `macs2`, `access-rgt`, optionally `access-align` | [Bulk workflow](01_process_access/README.md) |
+| 02 · CNN prediction (01–06) | `access` plus PyTorch | 01 through step 06, then [TFBS workflow](02_tfbs_prediction/README.md) |
+| 02 · Figure 2i–l (07–12) | `access`, `access-tobias`, R with ggplot2 and cowplot | 01 steps 02, 05, 06 and 10, then [footprinting](02_tfbs_prediction/README.md#footprints) |
+| 03 · ACCESSBPNet | `access`, `macs2`, `access-chrombpnet`, R for visualization | 01 through step 02, then [model workflow](03_accessbpnet/README.md) |
+| 04 · Mouse airway single cells | `access`, `access-r`, `macs2`, `access-rgt`, optionally `access-nf` | [Single-cell workflow](04_single_cell_access_atac/README.md) |
+
+## 1. Quick check
+
+Install [Miniforge](https://github.com/conda-forge/miniforge), Git and standard Linux build tools. On Debian/Ubuntu the system packages include `build-essential`, `pkg-config`, `git`, `curl`, `ca-certificates`, `libcurl4-openssl-dev`, `zlib1g-dev` and `libssl-dev`. The YAMLs use conda-forge and bioconda with `nodefaults`. The Python package files additionally use PyPI. No system-wide Python or R installation is changed by the following commands.
+
+```bash
+git clone https://github.com/pinellolab/ACCESS-ATAC.git
+cd ACCESS-ATAC
+export REPO="$PWD"
+conda env create -f envs/access.yml
+conda activate access
+python -m pip install -r envs/analysis.txt
+python -m pip check
+python check_inputs.py --tools access --inputs chip
+python tests/test_portability.py -v
+python tests/smoke.py
+```
+
+The first test checks paths, sample validation, task indices and notebook syntax. R parsing runs when `Rscript` is on PATH. The second test creates miniature BAMs, a FASTA, barcode reads and a cached peak file under a temporary directory. It checks actual editing and Tn5 bigWigs, TFBS tensors, model input tracks and tabix-indexed mouse fragments. It needs no study data, network access, scheduler or GPU. Success ends with `PASS: bulk tracks, TFBS manifest and tensors, model input tracks, mouse fragments.` It does not train a model.
+
+## 2. Paths and execution
+
+[access_paths.py](access_paths.py) defines the shared defaults. Bash and R read the same settings as Python. By default, input data, results and external code are under `data/`, `results/` and `external/` in the checkout. These directories are ignored by Git. You can keep large files elsewhere.
+
+```bash
+# Optional. Use a project outside the checkout.
+export ACCESS_ATAC_ROOT="$HOME/access-study"
+# Optional. Uncomment the desired overrides in your private copy.
+cp -n config/example.sh config/local.sh
+source config/local.sh
+python access_paths.py
+mkdir -p {01_process_access,02_tfbs_prediction,03_accessbpnet,04_single_cell_access_atac}/logs
+```
+
+Source your settings in each new shell before starting Jupyter or submitting jobs. Restart existing kernels after changing environment variables. Relative values for paths in `access_paths.py` resolve against the repository root. Absolute paths are the least ambiguous for external software. Use a path without whitespace for Nextflow FASTQs because of the upstream input schema.
+
+| Override | Default or role |
+|---|---|
+| `ACCESS_ATAC_ROOT` | Checkout root. Sets the parent of the three default directories. |
+| `ACCESS_ATAC_DATA`, `ACCESS_ATAC_RESULTS`, `ACCESS_ATAC_EXTERNAL` | Individually override input, output and dependency directories. |
+| `ACCESS_ATAC_FASTQ`, `ACCESS_ATAC_TSS` | Bulk deduplicated FASTQ directory and optional hg38 TSS annotation. |
+| `ACCESS_ATAC_MOUSE_REF` | Mouse reference directory under DATA, including `fasta/`, `genes/` and `regions/`. |
+| `ACCESS_ATAC_SAMPLES`, `ACCESS_ATAC_ALIGNMENTS` | Mouse CSV and optional prealigned BAM directory. |
+| `ACCESS_ATAC_NF`, `ACCESS_ATAC_PROFILE` | Nextflow checkout and execution profile. Default profile is `docker`. |
+| `ACCESS_ATAC_RNA` | Mouse RNA Seurat object, either supplied or generated by the reference script. |
+| `ACCESS_ATAC_MACS2` | Full path to MACS2 for ArchR and shell jobs. Defaults to `macs2` on PATH. |
+| `RGTDATA` | RGT's own data directory, including JASPAR motifs. Defaults to `$HOME/rgtdata`. |
+| `ACCESS_ATAC_PANEL`, `ACCESS_ATAC_CHIP_DIR` | TF peak manifest and directory of per-cell BED files. |
+| `ACCESS_ATAC_VARIANT_SCORER`, `ACCESS_ATAC_EXTERNAL_SCORES` | External variant-scorer checkout and optional independent comparison scores. |
+| `ACCESS_ATAC_THREADS`, `ACCESS_ATAC_JOBS` | Default 4 threads and 1 parallel mouse sample. Slurm CPU allocation takes precedence in job wrappers. |
+| `ACCESS_ATAC_CUDA` | TFBS classifier device number, default 0. Use −1 for CPU. |
+
+Run `python access_paths.py` to see resolved paths. The following shorthand uses those same values in the shell commands below.
+
+```bash
+cd "$REPO"
+source config/runtime.sh
+printf 'Inputs %s\nOutputs %s\nExternal tools %s\n' "$DATA" "$RESULTS" "$EXTERNAL"
+mkdir -p "$DATA" "$RESULTS" "$EXTERNAL"
+```
+
+**Local execution.** Activate the environment for each step before invoking `bash path/to/script.sh`. For an array job pass the zero-based index as the first argument. Run all indicated indices before moving to the next step. Start `jupyter lab` from the root and open each notebook using the indicated kernel. Run all cells from a fresh kernel, in order.
+
+**Slurm execution.** From inside a pipeline directory, activate its environment, create `logs/`, then use `sbatch script.sh`. Slurm supplies the task number. Submit the next step only after all tasks of the previous step succeed. Add the appropriate partition, account and QoS on the command line at your own site. No server-specific queue is assumed.
+
+## 3. Software versions and installation
+
+The following versions distinguish archived run records from reproducibility targets. Only the ChromBPNet fork originally supplied Python constraints. We selected compatible versions for other unrecorded dependencies. They are not a reconstruction of every package installed on the original cluster.
+
+### Shared Python environment
+
+[envs/access.yml](envs/access.yml) provides Python 3.12, JupyterLab 4, ipykernel 6, SAMtools and HTSlib 1.24 (including `bgzip` and `tabix`), BEDTools 2.31.1, UCSC bedGraphToBigWig 482, GNU utilities and Wget. Saved Python notebooks record 3.12.11 and 3.12.13. Study alignment headers record SAMtools 1.21 for alignment and 1.24 for filtering and subsampling.
+
+[envs/analysis.txt](envs/analysis.txt) pins the applications and direct Python imports.
+
+| Purpose | Versions |
+|---|---|
+| Signal tracks and QC | [deamTools 0.1.4](https://pypi.org/project/deamtools/0.1.4/), motifmatchpy 1.0.1, deepTools 3.5.6 |
+| Numerical and tabular data | NumPy 2.1.3, SciPy 1.14.1, pandas 2.2.3, Polars 1.32.3, Numba 0.61.2, scikit-learn 1.6.1 |
+| Genomic data | pysam 0.23.3, pyBigWig 0.3.24, pybedtools 0.12.0, pyfaidx 0.9.0.1, PyRanges 0.1.4, Biopython 1.85 |
+| I/O and figures | h5py 3.13.0, hdf5plugin 5.1.0, Matplotlib 3.9.4, seaborn 0.13.2, Logomaker 0.8.7, tqdm 4.67.1, ReportLab 5.1.3 |
+
+### MACS2, bulk alignment and motif matching
+
+```bash
+conda env create -f envs/macs2.yml
+conda activate macs2
+python check_inputs.py --tools macs2
+export ACCESS_ATAC_MACS2="$(command -v macs2)"
+
+# Optional for bulk FASTQ input. BAM users can skip this environment.
+conda env create -f envs/bulk-align.yml
+conda activate access-align
+python check_inputs.py --tools bulk-align
+```
+
+[MACS2](envs/macs2.yml) is 2.2.9.1 with Python 3.10 and BEDTools 2.31.1. [Bulk alignment](envs/bulk-align.yml) uses bwa-meth 0.2.7, BWA 0.7.19 and SAMtools 1.21. Keep MACS2 available to R by exporting its full path **before** starting Jupyter.
+
+[RGT 1.0.2](https://pypi.org/project/RGT/1.0.2/) uses a separate environment. The source distribution populates `RGTDATA` during the build. Use a new, writable directory to avoid replacing an existing motif database. The command below builds the motif-analysis entry point with the prerequisites in [envs/rgt.yml](envs/rgt.yml).
+
+```bash
+conda env create -f envs/rgt.yml
+conda activate access-rgt
+export RGTDATA="${RGTDATA:-$HOME/rgtdata}"
+mkdir -p "$RGTDATA" "$EXTERNAL"
+(
+  cd "$EXTERNAL"
+  python -m pip download --no-deps --no-build-isolation --no-binary=:all: RGT==1.0.2
+  tar -xzf RGT-1.0.2.tar.gz
+  cd RGT-1.0.2
+  python setup.py --rgt-tool=motifanalysis bdist_wheel
+  python -m pip install --no-deps dist/*.whl
+)
+python check_inputs.py --tools rgt
+```
+
+To supply chromosome sequences, use `python "$RGTDATA/setupGenomicData.py" --hg38` and/or `--mm39`, or link your indexed FASTAs to `$RGTDATA/hg38/genome_hg38.fa` and `$RGTDATA/mm39/genome_mm39.fa`. The latter option keeps the sequences consistent with the BAMs. Check `python check_inputs.py --inputs rgt-human` or `rgt-mouse`. The JASPAR vertebrate names, MTF and individual PWMs used for footprint width must come from the same RGT release.
+
+### TFBS prediction with PyTorch
+
+Activate `access`. The example pins [PyTorch 2.5.1](https://pytorch.org/get-started/previous-versions/) for CUDA 12.1. Choose the wheel matching the host driver. CPU execution is slower and may produce different floating-point results. The model architecture, seed, chromosome split and training parameters are shared.
+
+```bash
+conda activate access
+python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cu121
+python check_inputs.py --tools tfbs
+python -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
+```
+
+For a CPU-only workstation use `python -m pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu` instead and set `export ACCESS_ATAC_CUDA=-1` before running `bash 02_tfbs_prediction/04_train.sh`.
+
+### TOBIAS footprinting
+
+This is the independent Figure 2i–l branch in [02_tfbs_prediction](02_tfbs_prediction/README.md#footprints). It needs the bulk BAMs, unextended DddSs counts, accessible peaks and ENCODE peak files. You can skip PyTorch, the CNN, ChromBPNet, RGT and single-cell software for this analysis.
+
+**Correction (07).** Use the [ACCESS-ATAC fork of TOBIAS](https://github.com/colabomics/TOBIAS/tree/5ae57dfdf4a168ff54a8876d4a53938c52cd5140) in its own environment. The fork retains version 0.17.5 and adds `ACCESSCorrect`. Checking the version number alone cannot distinguish it from the upstream release. [envs/tobias.yml](envs/tobias.yml) provides Python 3.11, Git, C/C++ compilers, libcurl, zlib, SAMtools 1.24 and BEDTools 2.31.1. [envs/tobias.txt](envs/tobias.txt) pins the fork by commit together with NumPy 2.4.6, pysam 0.24.1, pyBigWig 0.3.30 and MOODS-python 1.9.4.1. The fork builds Cython extensions. Keep its NumPy and pyBigWig versions separate from the shared analysis environment.
+
+```bash
+conda env create -f envs/tobias.yml
+conda activate access-tobias
+python -m pip install -r envs/tobias.txt
+python -m pip check
+python check_inputs.py --tools tobias
+```
+
+**Scoring, evaluation and plotting (08–12).** Steps 08, 09, 11 and 12 use `access`. If the environment predates the addition of ReportLab, update it with the command below. Step 10 uses only R with ggplot2 ≥3.5 and cowplot. Existing `access-r` users can skip the R installation. A minimal alternative after creating `envs/r.yml` is to install the two plotting packages with the commands below.
+
+```bash
+conda activate access
+python -m pip install -r envs/analysis.txt
+python check_inputs.py --tools footprints
+python tests/test_footprints.py -v
+
+# Only when access-r has not already been created and configured
+conda env create -f envs/r.yml
+conda activate access-r
+Rscript -e 'install.packages(c("ggplot2", "cowplot"), repos="https://cloud.r-project.org")'
+```
+
+**Panel l signal tracks.** Step 12 accepts `--download` to fetch the two missing pooled GRCh38 ChIP-seq signal p-value tracks (2.42 GB in total) from ENCODE's public bucket. To use an offline cache, put `ENCFF118RGH.bigWig` and `ENCFF040STV.bigWig` in `DATA/encode_chipseq/signal_p_value/GRCh38/` and omit `--download`. [The example manifest](02_tfbs_prediction/footprint_examples.tsv) pairs the peak and signal files from the same analysis and biological replicates. The script checks the file sizes and ENCODE MD5 values, verifies each selected summit against the peak BED, and renders separate vector panels. The 774 regional AUROCs use the ChIP peak BEDs. Only the locus plots need these additional ChIP signal files.
+
+### ACCESSBPNet and variant scoring
+
+Use the [bundled ACCESS fork](03_accessbpnet/chrombpnet/README.md), package 0.1.6, based on revision `a298e6b`. It implements the ACCESS input type and direct bigWig option `-ibw`. A stock ChromBPNet installation may lack these options.
+
+```bash
+conda env create -f envs/chrombpnet.yml
+conda activate access-chrombpnet
+python -m pip install -r envs/chrombpnet.txt
+python -m pip install --no-deps -e ./03_accessbpnet/chrombpnet
+python -m pip check
+python check_inputs.py --tools chrombpnet
+chrombpnet pipeline --help
+python -c 'import tensorflow as tf; print(tf.__version__, tf.config.list_physical_devices("GPU"))'
+```
+
+The [original constraints](03_accessbpnet/chrombpnet/requirements.txt) include TensorFlow 2.8.1, tensorflow-estimator 2.8.0, tensorflow-probability 0.15.0, protobuf 3.20, NumPy 1.23.4, pyfaidx 0.6.1, tqdm 4.48.2, deepdish 0.3.7, deeplift 0.6.13.0, modisco 0.5.16.0, modisco-lite 2.0.7, kundajelab-shap 1, matplotlib-venn 0.11.6 and WeasyPrint 52.5. [Additional Python pins](envs/chrombpnet.txt) cover the code paths for reports and variants. [System dependencies](envs/chrombpnet.yml) include Python 3.10, MEME Suite 5.5.7 with Tomtom, SAMtools, BEDTools, UCSC converters, Cairo, Pango, GDK-Pixbuf and libffi. For GPU use, provision an NVIDIA driver and a [TensorFlow-compatible CUDA/cuDNN runtime](https://www.tensorflow.org/install/source#gpu) in this environment. The older TensorFlow runtime is separate from the PyTorch wheel. Confirm GPU visibility before a long job.
+
+For step 16, use the same [variant-scorer revision](https://github.com/kundajelab/variant-scorer/tree/0e1e34199e63112aa618748bb79a206fc491300a) as the local analysis checkout.
+
+```bash
+git clone https://github.com/kundajelab/variant-scorer.git "$VARIANT_SCORER"
+git -C "$VARIANT_SCORER" checkout 0e1e34199e63112aa618748bb79a206fc491300a
+python "$VARIANT_SCORER/src/variant_scoring.py" --help
+```
+
+Use `access` for the Python evaluation notebooks. To rebuild the optional ACCESSNet architecture drawing, use pdfLaTeX with standalone, TikZ, helvet, sfmath, fontenc, amsmath and amssymb.
+
+### R notebooks and ArchR
+
+[envs/r.yml](envs/r.yml) targets R 4.4.3, IRkernel 1.3.2 and [Bioconductor 3.20](https://bioconductor.org/about/release-announcements/). [envs/install.R](envs/install.R) installs the analysis libraries, including [ArchR 1.0.3](https://github.com/GreenleafLab/ArchR/releases/tag/v1.0.3), Seurat 5.4.0, SeuratObject 5.1.0, Signac 1.16.0 and ggplot2 3.5.2. Use a new environment and a writable personal library. The original R sessions in 04 steps 10, 12, 13 and 15 at commit `1d9694d` recorded these versions. Step 25 had R 4.5.2 metadata and an ArchR load error, so the shared recipe uses the 4.4.3 series.
+
+```bash
+conda env create -f envs/r.yml
+conda activate access-r
+Rscript --vanilla envs/install.R
+Rscript -e 'library(ArchR); library(Signac); library(Gviz); sessionInfo()'
+conda activate macs2
+export ACCESS_ATAC_MACS2="$(command -v macs2)"
+conda activate access
+jupyter kernelspec list
+jupyter lab
+```
+
+Select **R (ACCESS-ATAC)** for 03 step 11 and 04 steps 10–15, 18–19, 22–25, 28 and 35. Use the Python kernel of `access` elsewhere. The R kernel calls `python3` only to read the path settings.
+
+| Additional R packages | Versions observed in archived sessions, where available |
+|---|---|
+| Bioconductor | BSgenome.Mmusculus.UCSC.mm39 1.4.3, BSgenome 1.74.0, GenomicRanges 1.58.0, IRanges 2.40.0, rtracklayer 1.66.0, ComplexHeatmap 2.22.0, S4Vectors 0.44.0, Rsamtools 2.22.0, Gviz |
+| Analysis | Matrix 1.7-3, future 1.58.0, dplyr 1.1.4, tidyr 1.3.1, tibble 3.3.0, stringr 1.5.1, glue 1.8.0, magrittr 2.0.3 |
+| Graphics and export | cowplot 1.1.3, patchwork 1.3.1, pheatmap, ComplexUpset, openxlsx, grid (included with R) |
+
+### Single-cell alignment
+
+Skip this section if supplying coordinate-sorted BAMs. The first mouse step uses [pinellolab/nf-core-accessatacseq](https://github.com/pinellolab/nf-core-accessatacseq/tree/be85d879b424cf30b2ba3d28c41bf768d1e2a164). This public revision matches the wrapper interface and naming convention. The original local workflow was unversioned, so identity with that checkout cannot be established.
+
+```bash
+conda env create -f envs/nextflow.yml
+conda activate access-nf
+git clone https://github.com/pinellolab/nf-core-accessatacseq.git "$NF_PIPELINE"
+git -C "$NF_PIPELINE" checkout be85d879b424cf30b2ba3d28c41bf768d1e2a164
+python check_inputs.py --tools nextflow
+nextflow -version
+```
+
+The recipe uses [Nextflow](https://docs.seqera.io/nextflow/install) 24.10.6 and OpenJDK 17. Install Docker for the default profile or set `ACCESS_ATAC_PROFILE=singularity` on a host with Singularity. The workflow also exposes a `conda` profile. Its modules specify FastQC 0.12.1, Trim Galore 0.6.7, bwa-meth 0.2.7, SAMtools 1.21, Picard 3.3.0, Qualimap 2.3 and MultiQC 1.27. The selected execution profile supplies module software. Keep the work directory for Nextflow resume.
+
+## 4. Obtain the inputs
+
+Run `source config/runtime.sh` from the checkout root in Bash after exporting overrides. The examples below use the resulting shell variables. Downloads can be large. Run only the sections that apply to your analysis. Keep original inputs read-only and use separate result directories for changed inputs.
+
+### Human reference and annotations
+
+Supply a chromosome-prefixed GRCh38 primary assembly matching the original alignments. For example, use the [GENCODE primary assembly](https://www.gencodegenes.org/human/release_41.html). The historical scripts do not specify a GENCODE release for the FASTA. Record the release and checksum you use. The commands below generate missing indexes and derive both size files. The alignment reference includes chrM, chrX and chrY, while the downstream core sizes cover chr1–22 and chrX.
+
+```bash
+conda activate access
+source config/runtime.sh
+mkdir -p "$DATA"/{GRCh38,Blacklist,Motifs,encode_chipseq/K562/Bigwig}
+fa="$DATA/GRCh38/GRCh38.primary_assembly.genome.fa"
+if [[ ! -s "$fa" ]]; then
+  wget -O "$fa.gz" https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_41/GRCh38.primary_assembly.genome.fa.gz &&
+    gzip -dc "$fa.gz" > "$fa"
+fi
+samtools faidx "$fa"
+cut -f1,2 "$fa.fai" > "$DATA/GRCh38/GRCh38.primary_assembly.chrom.sizes"
+awk '$1 ~ /^chr([1-9]|1[0-9]|2[0-2]|X)$/' "$fa.fai" | cut -f1,2 > "$DATA/GRCh38/core.chrom.sizes"
+# Optional for 00_align_access.sh, in the order recorded by the study BAM headers.
+printf '%s\n' chr{1..22} chrM chrX chrY | LC_ALL=C sort > "$DATA/GRCh38/hg38_core.list"
+samtools faidx -r "$DATA/GRCh38/hg38_core.list" "$fa" > "$DATA/GRCh38/hg38_core.fa"
+blacklist="$DATA/Blacklist/hg38-blacklist.v2.bed"
+wget -O "$blacklist.gz" https://raw.githubusercontent.com/Boyle-Lab/Blacklist/master/lists/hg38-blacklist.v2.bed.gz &&
+  gzip -dc "$blacklist.gz" > "$blacklist"
+```
+
+For the optional TSS heatmap, provide a strand-aware hg38 RefGene TSS BED at `$TSS`. The original file was not distributed. To make a comparable annotation, use the [UCSC hg38 refGene table](https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/). The current table may differ from the historical snapshot.
+
+```bash
+wget -O "$DATA/GRCh38/refGene.txt.gz" https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/refGene.txt.gz
+gzip -dc "$DATA/GRCh38/refGene.txt.gz" |
+  awk 'BEGIN{OFS="\t"} $3 ~ /^chr([1-9]|1[0-9]|2[0-2]|X)$/ {p=($4=="+"?$5:$6-1); print $3,p,p+1,$2,0,$4}' |
+  LC_ALL=C sort -k1,1 -k2,2n > "$TSS"
+```
+
+### Bulk study data and ENCODE controls
+
+**Study input required.** Obtain the deduplicated ACCESS-ATAC FASTQs or aligned BAMs from the study data provider. No public study accession was supplied with the original code. Do not substitute conventional ATAC-seq for ACCESS-ATAC.
+
+| Input under `$DATA/Concurrent_ACCESS_ATAC/` | Files |
+|---|---|
+| Aligned, coordinate-sorted BAMs | `062424_K562_concurrent_ACCESS-ATAC.dedup.hg38_core.bam` and `062424_HepG2_concurrent_ACCESS-ATAC.dedup.hg38_core.bam` with adjacent `.bam.bai` indexes |
+| Alternative deduplicated FASTQs in `fastq/` | `062424_K562_concurrent_ACCESS-ATAC_rep1.dedup.fastq.gz`, `062424_K562_concurrent_ACCESS-ATAC_rep2.dedup.fastq.gz`, `062424_HepG2_concurrent_ACCESS-ATAC_rep3.dedup.fastq.gz` |
+
+The optional alignment script reconstructs the selected replicates and alignment commands from the original BAM headers. It starts after instrument-specific deduplication. The conventional ATAC controls can be supplied as `$DATA/encode_atac/{K562,HepG2}.bam` or rebuilt with the six accessions in [encode_atac.tsv](01_process_access/encode_atac.tsv). The merge order is from the BAM headers. The file MD5 values are from ENCODE experiments [ENCSR868FGK](https://www.encodeproject.org/experiments/ENCSR868FGK/) and [ENCSR291GJU](https://www.encodeproject.org/experiments/ENCSR291GJU/).
+
+```bash
+# Skip if the two study BAMs already exist.
+conda activate access-align
+python check_inputs.py --inputs bulk-fastq
+bash 01_process_access/00_align_access.sh
+# Skip the download if providing the two merged control BAMs.
+conda activate access
+bash 01_process_access/00_encode_atac.sh
+python check_inputs.py --inputs bulk
+```
+
+### ChIP-seq, motifs and variants
+
+- **02** uses [encode_peaks.tsv](02_tfbs_prediction/encode_peaks.tsv) for the original 774 ENCODE peak files. No private URL list is required. The SHA-256 values refer to sorted, uncompressed BEDs. [encode_order.json](02_tfbs_prediction/encode_order.json) records the sparse permutations for tied starts needed to reproduce the archived row order. The download script validates existing files and restores missing ones, then writes the array manifest. To use an existing cache, set `ACCESS_ATAC_CHIP_DIR` to a writable directory containing `K562/ENCFF*.bed` and `HepG2/ENCFF*.bed`, or the corresponding downloaded `.bed.gz` files. Keep a different results directory when changing the panel.
+- **03** uses the two [JASPAR 2026 vertebrate CORE files](https://jaspar.elixir.no/downloads/) below. Step 11 additionally uses the [K562 CTCF bigWig](https://www.encodeproject.org/files/ENCFF682MFJ/). These inputs differ from the RGT PWM collection used in 01 and 04.
+- **03 variant analysis** requires two author-provided, tab-delimited tables with headers under `$DATA/Liver_caQTL/`. `background_variants_overlapping_non-caPeaks.bed` contains chromosome, start, end, a colon-separated chromosome/position/reference/alternate identifier and peak. `caQTL_variants_overlappingPeaks_LD-r2-0.8_withLead.bed` must include `proxy_ID` and `proxy_caQTL_beta`. Preserve the original variant coordinates and allele order. The repository does not include the historical input tables. Step 18 separately reads `ATAC.variant_scores.tsv` and `ACCESS.variant_scores.tsv` from `$EXTERNAL_SCORES`.
+
+```bash
+conda activate access
+python 02_tfbs_prediction/download_peaks.py
+for format in jaspar meme; do
+  name="JASPAR2026_CORE_vertebrates_non-redundant_pfms_${format}.txt"
+  wget -O "$DATA/Motifs/$name" "https://jaspar.elixir.no/download/data/2026/CORE/$name"
+done
+python check_inputs.py --inputs motifs
+ctcf="$DATA/encode_chipseq/K562/Bigwig/CTCF_ENCFF682MFJ.bigWig"
+wget -O "$ctcf" https://www.encodeproject.org/files/ENCFF682MFJ/@@download/ENCFF682MFJ.bigWig
+printf '85d87e61e8bf715abadd94b89adfc9ce  %s\n' "$ctcf" | md5sum -c -
+```
+
+### Mouse airway inputs
+
+The [10x Genomics Cell Ranger ARC GRCm39 reference](https://www.10xgenomics.com/support/software/cell-ranger-arc/downloads) is a data bundle. These scripts do not invoke Cell Ranger ARC. The commands below assume the default mouse reference directory. If a matching bundle is already available, set `ACCESS_ATAC_MOUSE_REF` instead of unpacking it again.
+
+```bash
+conda activate access
+source config/runtime.sh
+wget -c -O "$DATA/mouse.tar.gz" https://cf.10xgenomics.com/supp/cell-arc/refdata-cellranger-arc-GRCm39-2024-A.tar.gz
+tar -xzf "$DATA/mouse.tar.gz" -C "$DATA"
+mouse_fa="$MOUSE_REF/fasta/genome.fa"
+samtools faidx "$mouse_fa"
+cut -f1,2 "$mouse_fa.fai" > "$MOUSE_REF/fasta/genome.chrom.sizes"
+mkdir -p "$DATA/scRNA_mouse_airway"
+wget -O "$DATA/scRNA_mouse_airway/GSE103354_Trachea_droplet_UMIcounts.txt.gz" \
+  https://ftp.ncbi.nlm.nih.gov/geo/series/GSE103nnn/GSE103354/suppl/GSE103354_Trachea_droplet_UMIcounts.txt.gz
+python check_inputs.py --inputs rna
+conda activate access-r
+Rscript 04_single_cell_access_atac/00_mouse_rna.R
+```
+
+The RNA reference script follows the study's preprocessing of [GSE103354](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE103354). Skip it when providing the previously processed RNA Seurat object via `ACCESS_ATAC_RNA`. For ArchR, the reference must also contain `genes/genes.gtf.gz` and `regions/tss.bed`. Nextflow can build a missing bwa-meth index.
+
+**Study input required.** Supply the matching 10x scATAC barcode whitelist as `$DATA/10xGenomics/737K-cratac-v1.txt`. Supply the mouse sequencing files named in [samples.csv](04_single_cell_access_atac/samples.csv) or set `ACCESS_ATAC_SAMPLES` to your own CSV. Use the four columns `sample,fastq_1,fastq_2,barcode`. Paths are relative to DATA or absolute. Barcode reads must have IDs matching the alignments. For prealigned input leave the mate FASTQ fields empty and set `ACCESS_ATAC_ALIGNMENTS` to the directory containing `<sample>.sorted.bam`. The study's original sample names and the double underscores in batch 2 were retained.
+
+## 5. Validation and provenance
+
+The setup checks report missing commands, Python imports and paths with a nonzero exit code. They do not certify that the input samples or genomes are interchangeable. The eight Conda specifications were dependency-resolved for Linux x86-64. The main, TOBIAS and ChromBPNet pip inputs were separately resolved for Python 3.12, 3.11 and 3.10. The main signal and fragment handoffs were checked with a local synthetic fixture. A separate CPU check exercised one epoch of the two-signal classifier, checkpoint loading and prediction. Sorted BED checksums were verified for all 774 archived inputs. One file (ENCFF798LLI) was also downloaded again from ENCODE and matched after sorting. The two TOBIAS correction commands were tested on synthetic inputs. Recomputing from the archived corrected tracks reproduced the four center-only bigWigs and the per-file AUROCs for all 774 ChIP datasets (within floating-point precision). A full run of the GPU models, R analyses, and study-scale alignment has not been verified in a clean Linux environment.
+
+For a run record save `git rev-parse HEAD`, `conda list --explicit`, `python -m pip freeze`, `Rscript -e 'sessionInfo()'` and checksums of all input files with the outputs. Record the exact Nextflow checkout and the profile used. Results may differ with sequencing inputs, annotation snapshots, clustering, GPU hardware or numerical libraries. Keep exported environment files and local paths outside public commits.

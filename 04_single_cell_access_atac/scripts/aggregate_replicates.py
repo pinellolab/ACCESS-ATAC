@@ -13,15 +13,15 @@ logging.basicConfig(
 )
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Generate fragments from name-sorted BAM")
-    parser.add_argument("--input", "-i", required=True, help="Input BAM file (name-sorted)")
+    parser = argparse.ArgumentParser(description="Aggregate counted fragment rows by interval and cell barcode")
+    parser.add_argument("--input", "-i", required=True, help="Input counted fragment TSV, optionally gzipped")
     parser.add_argument("--output", "-o", required=True, help="Output fragments file (tsv or tsv.gz)")
     return parser.parse_args()
 
 def _open_maybe_gzip(path: str):
     p = Path(path)
     if p.suffix == ".gz":
-        return gzip.open(p, "rt", newline="")  # text mode  [oai_citation:3‡Python documentation](https://docs.python.org/3/library/gzip.html?utm_source=chatgpt.com)
+        return gzip.open(p, "rt", newline="")
     return open(p, "rt", newline="")
 
 def _parse_edit_positions(field: str) -> Set[int]:
@@ -75,7 +75,7 @@ def main():
             rec = agg.get(key)
 
             if rec is None:
-                rec = AggRecord(chrom=chrom, start=start, end=end, 
+                rec = AggRecord(chrom=chrom, start=start, end=end,
                                 barcode=cell_barcode)
                 agg[key] = rec
 
@@ -90,7 +90,7 @@ def main():
             threshold = rec.total_reps / 2.0
             kept = [pos for pos, c in rec.edit_counts.items() if c >= threshold]
             kept.sort()
-            edits_str = "|".join(map(str, kept)) if kept else "\t"
+            edits_str = "|".join(map(str, kept)) if kept else ""
             out.write(f"{rec.chrom}\t{rec.start}\t{rec.end}\t{rec.barcode}\t{rec.total_reps}\t{edits_str}\n")
 
 if __name__ == '__main__':
